@@ -10,6 +10,10 @@
  *                      listed in app.json config.romDirs)
  *   a USB stick        .nes files in a folder "nes" at the top of a stick that is plugged in
  *                      (usbFolders; they are played from the stick, not copied)
+ * In each of these a .zip file counts for the .nes files inside it (zip.js): every one of them is a game, as
+ * if it lay there itself. An archive's list of files is read when the archive is first seen, a game when it is
+ * played; nothing is unpacked to disk. A file whose name begins with a dot is nobody's game (a Mac leaves such
+ * beside every file it copies to a stick).
  *
  * Kept per game in <data>/saves/: <game>.srm (the cartridge's battery memory) and <game>.state (where
  * the game stood when it was last left). <data>/last.json names the game played last.
@@ -17,9 +21,11 @@
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
+const zip = require('./zip');
 
 const MAGIC = 'MGUPACK1';
 const ROM_RE = /\.nes$/i;
+const ZIP_RE = /\.zip$/i;
 const MAX_ROM = 8 << 20;
 
 function mkdirp(dir) {
@@ -71,6 +77,14 @@ function openPack(file) {
     }
 }
 
+/** fn(src) on a file as zip.js takes one on disk: only the parts it asks for are read */
+function onDisk(file, fn) {
+    const fd = fs.openSync(file, 'r');
+    try {
+        return fn({ size: fs.fstatSync(fd).size, read(pos, len) { const b = Buffer.alloc(len); return b.slice(0, fs.readSync(fd, b, 0, len, pos)); } });
+    } finally { fs.closeSync(fd); }
+}
+
 /**
  * The games folders of the USB sticks plugged in: <root>/<stick>/<name> for the first of names that
  * is there on each stick. The head unit mounts a stick at /media/<its label>.
@@ -98,7 +112,7 @@ function usbFolders(roots, names) {
 
 class Library {
     /**
-     * opts: { packs: [data packs with .nes files, the app's own], dirs: [folders with .nes files],
+     * opts: { packs: [data packs with .nes files, the app's own], dirs: [folders with .nes files] (in both, .zip files of them too),
      *         more: () => [folders that come and go, looked up at each scan], dataDir, log }
      */
     constructor(opts) {
@@ -108,22 +122,50 @@ class Library {
         this.lastFile = path.join(opts.dataDir, 'last.json');
         this.games = [];
         this.packs = null;
+        this.zips = new Map();           // an archive -> { stamp, games: [{ file, entry }] }: what was found in it
     }
 
-    /** Look for games: [{ id, title, file, dir | null, pack | null }] by title. */
+    /**
+     * Look for games: [{ id, title, file, dir | null, pack | null, zip | null, entry | null }] by title.
+     * file is the game's own name; one inside an archive has the archive's name as zip and its path in there as entry.
+     */
     scan() {
         const found = new Map();                 // lower-case file name -> game
-        const add = (file, dir, pack) => {
+        const add = (file, dir, pack, archive, entry) => {
             const name = path.basename(file);
-            found.set(name.toLowerCase(), { id: name.replace(ROM_RE, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) + '-' + hash(name.toLowerCase()), title: titleOf(name), file, dir, pack });
+            found.set(name.toLowerCase(), { id: name.replace(ROM_RE, '').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) + '-' + hash(name.toLowerCase()), title: titleOf(name), file, dir, pack, zip: archive || null, entry: entry || null });
         };
+        // the games inside an archive: its list of files is read once, and again when the file is another (stamp)
+        const seen = new Set();
+        const inside = (key, stamp, list) => {
+            seen.add(key);
+            let z = this.zips.get(key);
+            if (!z || z.stamp !== stamp) {
+                z = { stamp, games: [] };
+                try { z.games = list().filter((f) => ROM_RE.test(f.base)).map((f) => ({ file: f.base, entry: f.name })); } catch (e) { this.log.warn('nes: ' + key + ': ' + e.message); }
+                this.zips.set(key, z);
+            }
+            return z.games;
+        };
+        const mine = (n) => n[0] !== '.';
         if (!this.packs) this.packs = (this.o.packs || []).map(openPack).filter(Boolean);
-        this.packs.forEach((pack) => pack.names.filter((n) => ROM_RE.test(n)).forEach((n) => add(n, null, pack)));
+        this.packs.forEach((pack, i) => pack.names.filter(mine).forEach((n) => {
+            if (ROM_RE.test(n)) add(n, null, pack);
+            else if (ZIP_RE.test(n)) inside('pack ' + i + ': ' + n, 0, () => zip.entries(pack.read(n))).forEach((g) => add(g.file, null, pack, n, g.entry));
+        }));
         (this.o.dirs || []).concat(this.o.more ? this.o.more() : []).forEach((dir) => {
             let list = [];
             try { list = fs.readdirSync(dir); } catch (e) { return; }
-            list.filter((n) => ROM_RE.test(n)).forEach((n) => add(n, dir, null));
+            list.filter(mine).forEach((n) => {
+                if (ROM_RE.test(n)) return add(n, dir, null);
+                if (!ZIP_RE.test(n)) return;
+                const f = path.join(dir, n);
+                let st = null;
+                try { st = fs.statSync(f); } catch (e) { return; }
+                if (st.isFile()) inside(f, st.size + ' ' + st.mtimeMs, () => onDisk(f, zip.entries)).forEach((g) => add(g.file, dir, null, n, g.entry));
+            });
         });
+        Array.from(this.zips.keys()).forEach((k) => { if (!seen.has(k)) this.zips.delete(k); });
         this.games = Array.from(found.values()).sort((a, b) => a.title.toLowerCase() < b.title.toLowerCase() ? -1 : a.title.toLowerCase() > b.title.toLowerCase() ? 1 : 0);
         return this.games;
     }
@@ -132,6 +174,13 @@ class Library {
     /** the ROM file's bytes, or null */
     read(g) {
         try {
+            if (g.zip) {
+                // out of its archive: from a folder, the archive's list of files and this game are read, not the whole file
+                const take = (src) => { const e = zip.entries(src).find((x) => x.name === g.entry); return e ? zip.read(src, e, MAX_ROM) : null; };
+                if (g.dir) return onDisk(path.join(g.dir, g.zip), take);
+                const a = g.pack && g.pack.read(g.zip);
+                return a ? take(a) : null;
+            }
             if (g.dir) {
                 const f = path.join(g.dir, g.file);
                 if (fs.statSync(f).size > MAX_ROM) return null;
@@ -139,7 +188,7 @@ class Library {
             }
             const b = g.pack && g.pack.read(g.file);
             return b && b.length <= MAX_ROM ? b : null;
-        } catch (e) { this.log.warn('nes: ' + g.file + ': ' + e.message); return null; }
+        } catch (e) { this.log.warn('nes: ' + (g.zip ? g.zip + ': ' : '') + g.file + ': ' + e.message); return null; }
     }
 
     /* ---------- what is kept per game ---------- */

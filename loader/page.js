@@ -10,7 +10,8 @@
  *
  *   GET    /<token>/                 the page
  *   GET    /<token>/games            the games in the app's folder
- *   POST   /<token>/games?name=...   a game (the file as the request's body)
+ *   POST   /<token>/games?name=...   a game (the file as the request's body), or a .zip file of games: those
+ *                                    are saved each under its own name, and the answer lists them
  *   DELETE /<token>/games?name=...   takes one out again
  *
  * Anything else is "not found". It talks to the service over the channel fork() gives a child:
@@ -52,7 +53,7 @@ const HTML = `<!doctype html>
 </head>
 <body>
 <h1>NES games for the car</h1>
-<p>Pick .nes files on this phone. They go straight to the NES app.</p>
+<p>Pick .nes files on this phone, or .zip files with them inside. They go straight to the NES app.</p>
 <label class="pick">Choose games<input id="files" type="file" multiple></label>
 <ul id="sent"></ul>
 <h2>In the car</h2>
@@ -101,9 +102,17 @@ const HTML = `<!doctype html>
     x.open('POST', base + 'games?name=' + encodeURIComponent(f.name));
     x.upload.onprogress = function (e) { if (e.lengthComputable) li.textContent = f.name + ' ... ' + Math.round(100 * e.loaded / e.total) + ' %'; };
     x.onload = function () {
-      var a = answer(x);
+      var a = answer(x), text, left;
       li.className = a.ok ? 'ok' : 'bad';
-      li.textContent = a.ok ? a.name + ' is in the car' + (a.replaced ? ' (replaced)' : '') : f.name + ': ' + (a.error || 'not taken');
+      if (!a.ok) text = f.name + ': ' + (a.error || 'not taken');
+      else if (!a.games) text = a.name + ' is in the car' + (a.replaced ? ' (replaced)' : '');
+      else {
+        // a .zip file: the games that were in it
+        text = a.games.length === 1 ? a.games[0].name + ' is in the car' + (a.games[0].replaced ? ' (replaced)' : '') : a.games.length + ' games from ' + f.name + ' are in the car';
+        left = (a.left || []).length + (a.more || 0);
+        if (left) text += '. Not taken: ' + a.left[0].name + ' (' + a.left[0].why + ')' + (left > 1 ? ' and ' + (left - 1) + ' more' : '');
+      }
+      li.textContent = text;
       send(files, i + 1);
     };
     x.onerror = function () { li.className = 'bad'; li.textContent = f.name + ': the car did not answer'; gone(); };
@@ -154,27 +163,32 @@ function createPage(opts) {
     }
 
     function receive(req, res, name) {
-        if (!games.safeName(name)) { tell({ event: 'refused', name: String(name || '').slice(0, 80), why: 'not a .nes file' }); return json(res, 400, { ok: false, error: 'not a .nes file' }); }
-        if (Number(req.headers['content-length']) > games.MAX_GAME) { tell({ event: 'refused', name: games.safeName(name), why: 'too big' }); return json(res, 413, { ok: false, error: 'bigger than ' + (games.MAX_GAME >> 20) + ' MB' }); }
+        // a game, or an archive of games: that may be bigger, and its games are saved under the names they have in it
+        const archive = games.isZip(name), shown = archive ? games.shownName(name) : games.safeName(name);
+        if (!shown) { tell({ event: 'refused', name: String(name || '').slice(0, 80), why: 'not a .nes or .zip file' }); return json(res, 400, { ok: false, error: 'not a .nes or .zip file' }); }
+        const max = archive ? games.MAX_ZIP : games.MAX_GAME, big = 'bigger than ' + (max >> 20) + ' MB';
+        if (Number(req.headers['content-length']) > max) { tell({ event: 'refused', name: shown, why: 'too big' }); return json(res, 413, { ok: false, error: big }); }
         const parts = [];
         let size = 0, over = false;
         req.on('data', (d) => {
             if (over) return;
             size += d.length;
-            if (size > games.MAX_GAME) { over = true; parts.length = 0; json(res, 413, { ok: false, error: 'bigger than ' + (games.MAX_GAME >> 20) + ' MB' }); req.destroy(); return; }
+            if (size > max) { over = true; parts.length = 0; json(res, 413, { ok: false, error: big }); req.destroy(); return; }
             parts.push(d);
         });
         req.on('error', () => { over = true; });
         req.on('end', () => {
             if (over) return;
             try {
-                const saved = games.save(opts.dir, name, Buffer.concat(parts, size));
+                const data = Buffer.concat(parts, size);
+                if (archive) return json(res, 200, Object.assign({ ok: true }, games.saveZip(opts.dir, data, tell)));
+                const saved = games.save(opts.dir, name, data);
                 tell(Object.assign({ event: 'saved' }, saved));
                 json(res, 200, Object.assign({ ok: true }, saved));
             } catch (e) {
                 const why = e.refused ? e.message : 'the car could not save it (' + (e.code || 'error') + ')';
-                if (!e.refused) console.error('nes loader page: saving ' + games.safeName(name) + ': ' + e.message);
-                tell({ event: 'refused', name: games.safeName(name), why });          // (on the car's screen too)
+                if (!e.refused) console.error('nes loader page: saving ' + shown + ': ' + e.message);
+                if (!e.told) tell({ event: 'refused', name: shown, why });          // (on the car's screen too)
                 json(res, e.refused ? 400 : 500, { ok: false, error: why });
             }
         });

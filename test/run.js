@@ -3,7 +3,8 @@
 // NES app: the emulator (app/nes.wasm through nes-core.js) on a small test program made here,
 // the controller -> pad mapping (controls.js), the tabs of the game's screen (tabs.js: the list of games, the
 // settings, and what steers them), the games / saves on disk (library.js) and the two
-// games that come with the app (app/games/), played in the emulator. "Add games from a phone": the QR
+// games that come with the app (app/games/), played in the emulator. Games inside .zip files (zip.js): the app's
+// own unpacking against zlib's packing, archives that are wrong, and such files in the games' places. "Add games from a phone": the QR
 // code (qr.js) and the NES game loader (loader/) from the app's request to a game sent over HTTP, with a
 // stand-in for the head unit's firewall program. A USB gamepad: what its packets mean (loader/pad.js), and
 // its buttons from a stand-in for the program that reads it (test/fake-usbpipe.js) through the loader to the app.
@@ -22,6 +23,7 @@ const ROOT = path.join(__dirname, '..');
 const { Nes, BTN, isRom } = require(path.join(ROOT, 'app/nes-core'));
 const { Controls, TAP, GAP, SEEN } = require(path.join(ROOT, 'app/controls'));
 const { Library, titleOf, openPack, usbFolders } = require(path.join(ROOT, 'app/library'));
+const zip = require(path.join(ROOT, 'app/zip'));
 const { unpack } = require(path.join(ROOT, 'tools/tar'));
 const { spawnSync } = require('child_process');
 const http = require('http');
@@ -107,6 +109,38 @@ const shot = (nes, n, pad) => { const f = frames(nes, n, pad); return { w: f.w, 
 const tiles = (f, x, y, n) => { const out = []; for (let r = y * 8; r < y * 8 + 8; r++) out.push(Buffer.from(f.px.buffer, f.px.byteOffset + (r * f.w + x * 8) * 4, n * 32)); return Buffer.concat(out); };
 /** the colour in the middle of the tile at column x, row y */
 const middle = (f, x, y) => { const i = ((y * 8 + 4) * f.w + x * 8 + 4) * 4; return [f.px[i], f.px[i + 1], f.px[i + 2]]; };
+/** n bytes of noise, the same each time */
+function noise(n, seed) {
+    const b = Buffer.alloc(n);
+    let s = seed || 7;
+    for (let i = 0; i < n; i++) { s = (Math.imul(s, 1103515245) + 12345) >>> 0; b[i] = s >>> 16; }
+    return b;
+}
+/**
+ * A .zip archive of files: [{ name, data, stored (not packed) }], with a comment at its end when one is given.
+ * To make one that is wrong, a file can say other things of itself than are so: locked (a password), method, size, crc.
+ */
+function zipOf(files, comment) {
+    const parts = [], listed = [];
+    let at = 0;
+    files.forEach((f) => {
+        const name = Buffer.from(f.name, 'utf8'), packed = f.stored ? f.data : zlib.deflateRawSync(f.data, { level: 9 });
+        const flags = f.locked ? 0x801 : 0x800, method = f.method !== undefined ? f.method : f.stored ? 0 : 8;
+        const crc = f.crc !== undefined ? f.crc : zip.crc32(f.data), size = f.size !== undefined ? f.size : f.data.length;
+        const head = Buffer.alloc(30), rec = Buffer.alloc(46);
+        head.writeUInt32LE(0x04034b50, 0); head.writeUInt16LE(20, 4); head.writeUInt16LE(flags, 6); head.writeUInt16LE(method, 8);
+        head.writeUInt32LE(crc, 14); head.writeUInt32LE(packed.length, 18); head.writeUInt32LE(size, 22); head.writeUInt16LE(name.length, 26);
+        rec.writeUInt32LE(0x02014b50, 0); rec.writeUInt16LE(20, 4); rec.writeUInt16LE(20, 6); rec.writeUInt16LE(flags, 8); rec.writeUInt16LE(method, 10);
+        rec.writeUInt32LE(crc, 16); rec.writeUInt32LE(packed.length, 20); rec.writeUInt32LE(size, 24); rec.writeUInt16LE(name.length, 28); rec.writeUInt32LE(at, 42);
+        parts.push(head, name, packed);
+        listed.push(rec, name);
+        at += 30 + name.length + packed.length;
+    });
+    const list = Buffer.concat(listed), end = Buffer.alloc(22), note = Buffer.from(comment || '');
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+    end.writeUInt32LE(list.length, 12); end.writeUInt32LE(at, 16); end.writeUInt16LE(note.length, 20);
+    return Buffer.concat(parts.concat([list, end, note]));
+}
 /** the games that come with the app, and no others */
 const BUNDLED = ['Pad_Test.nes', 'Snake.nes'];
 /** a data pack as kit/tools/pack_data.py writes it */
@@ -591,6 +625,105 @@ function writePack(file, files) {
         assert(!fs.readdirSync(path.join(tmp, 'saves')).some((f) => /\.tmp$/.test(f)), 'a temporary file was left');
     });
 
+    /* ---------- .zip files of games (app/zip.js; loader/zip.js is the same file) ---------- */
+    await check('zip: the unpacking, which is the app\'s own, gives back what zlib packed, however it packed it; a byte more or less than a file says is an error, and so is a file cut short', () => {
+        assert(fs.readFileSync(path.join(ROOT, 'app/zip.js')).equals(fs.readFileSync(path.join(ROOT, 'loader/zip.js'))), 'app/zip.js and loader/zip.js are not the same file');
+        assert.strictEqual(zip.crc32(Buffer.from('123456789')), 0xcbf43926, 'the checksum of "123456789"');
+        const plain = [Buffer.alloc(0), Buffer.from([7]), Buffer.alloc(70000), noise(70000), Buffer.concat([rom, rom, noise(3000), rom]), fs.readFileSync(path.join(ROOT, 'app/games/Snake.nes'))];
+        const S = zlib.constants, ways = [{ level: 0 }, { level: 1 }, { level: 9 }, { level: 6, strategy: S.Z_FIXED }, { level: 6, strategy: S.Z_HUFFMAN_ONLY }, { level: 9, memLevel: 1 }];
+        plain.forEach((p, i) => ways.forEach((w) => {
+            const packed = zlib.deflateRawSync(p, w), what = 'file ' + i + ' packed ' + JSON.stringify(w);
+            assert(zip.inflate(packed, p.length).equals(p), what);
+            if (!p.length) return;
+            assert.throws(() => zip.inflate(packed, p.length - 1), (e) => e.zip === true && /more in it/.test(e.message), what + ': a byte more than it says');
+            assert.throws(() => zip.inflate(packed, p.length + 1), (e) => e.zip === true && /less in it/.test(e.message), what + ': a byte less than it says');
+            if (packed.length > 2) assert.throws(() => zip.inflate(packed.slice(0, packed.length >> 1), p.length), (e) => e.zip === true, what + ': cut short');
+        }));
+    });
+    await check('zip: an archive\'s files are listed, folders and what a Mac adds not among them; each comes out whole, from memory as from disk, where only its list and that file are read', () => {
+        const filler = noise(200000, 3);
+        const a = zipOf([{ name: 'Folder/', data: Buffer.alloc(0), stored: true }, { name: 'Filler.bin', data: filler, stored: true }, { name: 'Folder/Alpha Game (USA).nes', data: rom },
+            { name: 'Beta.nes', data: other, stored: true }, { name: 'read me.txt', data: Buffer.from('hello') }, { name: '__MACOSX/Folder/._Alpha Game (USA).nes', data: Buffer.from('a Mac\'s') },
+            { name: '.DS_Store', data: Buffer.from('x') }, { name: 'Gänse\\Gamma.NES', data: rom }], 'a comment at its end');
+        const files = zip.entries(a);
+        assert.deepStrictEqual(files.map((f) => [f.name, f.base, f.size]), [['Filler.bin', 'Filler.bin', filler.length], ['Folder/Alpha Game (USA).nes', 'Alpha Game (USA).nes', rom.length],
+            ['Beta.nes', 'Beta.nes', other.length], ['read me.txt', 'read me.txt', 5], ['Gänse/Gamma.NES', 'Gamma.NES', rom.length]]);
+        assert(zip.read(a, files[1], 1 << 20).equals(rom) && zip.read(a, files[2], 1 << 20).equals(other) && String(zip.read(a, files[3], 1 << 20)) === 'hello' && zip.read(a, files[4], 1 << 20).equals(rom));
+        const file = path.join(tmp, 'on-disk.zip');
+        fs.writeFileSync(file, a);
+        const fd = fs.openSync(file, 'r');
+        try {
+            let asked = 0;
+            const src = { size: a.length, read(pos, len) { asked += len; const b = Buffer.alloc(len); return b.slice(0, fs.readSync(fd, b, 0, len, pos)); } };
+            assert.deepStrictEqual(zip.entries(src), files);
+            assert(zip.read(src, files[2], 1 << 20).equals(other) && zip.read(src, files[1], 1 << 20).equals(rom));
+            assert(asked < a.length / 2, 'the whole archive was read for two small files of it: ' + asked + ' of ' + a.length + ' bytes');
+        } finally { fs.closeSync(fd); }
+    });
+    await check('zip: what is wrong with an archive is said and not unpacked: more in a file than it says (32 MB in a few KB), a file bigger than allowed, a password, another checksum, a packing this does not undo, no archive at all', () => {
+        const says = (fn, re, what) => assert.throws(fn, (e) => e.zip === true && re.test(e.message), what);
+        const nothing = Buffer.alloc(32 << 20);
+        const bomb = zipOf([{ name: 'Bomb.nes', data: nothing, size: 1 << 20 }]);
+        assert(bomb.length < 64 << 10, 'the archive is ' + bomb.length + ' bytes');
+        says(() => zip.read(bomb, zip.entries(bomb)[0], 8 << 20), /more in it than it says/, 'a file that unpacks to more than it says');
+        const honest = zipOf([{ name: 'Big.nes', data: nothing }]);
+        says(() => zip.read(honest, zip.entries(honest)[0], 8 << 20), /bigger than 8 MB/, 'a file bigger than allowed');
+        const one = (f) => { const a = zipOf([Object.assign({ name: 'Game.nes', data: rom }, f)]); return () => zip.read(a, zip.entries(a)[0], 8 << 20); };
+        assert(one({})().equals(rom));
+        says(one({ locked: true }), /password/, 'a password');
+        says(one({ crc: 1 }), /checksum/, 'another checksum');
+        says(one({ method: 14 }), /cannot unpack/, 'a packing other than deflate');
+        says(one({ stored: true, size: rom.length - 1 }), /damaged/, 'not packed, and yet another size');
+        says(one({ data: noise(100000), size: 100 }), /damaged/, 'far more packed bytes than the file is said to hold');
+        says(() => zip.entries(Buffer.from('no archive at all, though long enough to be one')), /not a \.zip file/);
+        says(() => zip.entries(rom), /not a \.zip file/);
+        const whole = zipOf([{ name: 'Game.nes', data: rom }]);
+        says(() => zip.entries(whole.slice(0, whole.length - 30)), /not a \.zip file/, 'its end is gone');
+        says(() => zip.entries(whole.slice(40)), /damaged archive/, 'its start is gone');
+    });
+    await check('library: a .zip file counts for the .nes files inside it, in a folder as in the app\'s packs; a game is read out of it when it is played, and is the same game in an archive or out of it; a file that begins with a dot is nobody\'s game', () => {
+        const dir = path.join(tmp, 'zipped'), archive = path.join(dir, 'Collection.ZIP');
+        fs.mkdirSync(dir);
+        fs.writeFileSync(archive, zipOf([{ name: 'Alpha Game (USA).nes', data: rom }, { name: 'more/Beta Game.nes', data: other }, { name: 'read me.txt', data: Buffer.from('x') },
+            { name: '__MACOSX/._Alpha Game (USA).nes', data: Buffer.from('a Mac\'s') }]));
+        fs.writeFileSync(path.join(dir, 'Gamma.nes'), rom);
+        fs.writeFileSync(path.join(dir, '._Gamma.nes'), 'a Mac\'s');
+        fs.writeFileSync(path.join(dir, '._Collection.ZIP'), 'a Mac\'s');
+        fs.writeFileSync(path.join(dir, 'no archive.zip'), 'something else, with an archive\'s name');
+        writePack(path.join(tmp, 'zipped.pack'), { 'Packed.zip': zipOf([{ name: 'Delta.nes', data: other }]), '.hidden.nes': rom });
+        const warned = [];
+        const lib = new Library({ packs: [path.join(tmp, 'zipped.pack')], dirs: [dir], dataDir: path.join(tmp, 'zipped-data'), log: Object.assign({}, log, { warn: (s) => warned.push(s) }) });
+        const what = (g) => { const b = lib.read(g); return !b ? 'not read' : b.equals(rom) ? 'rom' : b.equals(other) ? 'other' : 'something else'; };
+        assert.deepStrictEqual(lib.scan().map((g) => g.title), ['Alpha Game', 'Beta Game', 'Delta', 'Gamma']);
+        assert.deepStrictEqual(lib.games.map((g) => [g.file, g.zip, g.entry]), [['Alpha Game (USA).nes', 'Collection.ZIP', 'Alpha Game (USA).nes'], ['Beta Game.nes', 'Collection.ZIP', 'more/Beta Game.nes'],
+            ['Delta.nes', 'Packed.zip', 'Delta.nes'], ['Gamma.nes', null, null]]);
+        assert.deepStrictEqual(lib.games.map(what), ['rom', 'other', 'other', 'rom']);
+        assert(warned.length === 1 && /no archive\.zip: not a \.zip file/.test(warned[0]), 'what is no archive is said, once: ' + warned.join(' | '));
+        // an archive's list of files is read when it is first seen, not at every look for games
+        const first = lib.zips.get(archive);
+        lib.scan(); lib.scan();
+        assert(first && lib.zips.get(archive) === first && warned.length === 1, 'the archive was read again');
+        // the same game out of its archive: the same saves
+        const alpha = lib.games[0];
+        assert(lib.setState(alpha, Buffer.from('where it was')));
+        const alone = new Library({ packs: [], dirs: [path.join(tmp, 'zipped-alone')], dataDir: path.join(tmp, 'zipped-data'), log });
+        fs.mkdirSync(path.join(tmp, 'zipped-alone'));
+        fs.writeFileSync(path.join(tmp, 'zipped-alone', 'Alpha Game (USA).nes'), rom);
+        assert.strictEqual(alone.scan()[0].id, alpha.id);
+        assert.strictEqual(String(alone.state(alone.games[0])), 'where it was');
+        // another archive under the same name: its games; one whose game went bad since it was listed: not read, and said
+        const before = lib.games[1];
+        fs.writeFileSync(archive, zipOf([{ name: 'Epsilon.nes', data: rom }, { name: 'more/Beta Game.nes', data: other, crc: 5 }, { name: 'filler.txt', data: noise(500) }]));
+        assert.deepStrictEqual(lib.scan().map((g) => g.title), ['Beta Game', 'Delta', 'Epsilon', 'Gamma']);
+        assert.deepStrictEqual([what(before), what(lib.games[2])], ['not read', 'rom']);
+        assert(/Collection\.ZIP: Beta Game\.nes: .*checksum/.test(warned[warned.length - 1]), warned[warned.length - 1]);
+        assert.strictEqual(what(alpha), 'not read', 'a game that is no longer in its archive');
+        // the archive gone: so are its games, and what was kept of it
+        fs.unlinkSync(archive);
+        assert.deepStrictEqual(lib.scan().map((g) => g.title), ['Delta', 'Gamma']);
+        assert.deepStrictEqual(Array.from(lib.zips.keys()).map((k) => path.basename(k)).sort(), ['no archive.zip', 'pack 0: Packed.zip']);
+    });
+
     /* ---------- the games that come with the app (app/games/, built from games/ by games/build.sh) ---------- */
     const bundled = (n) => fs.readFileSync(path.join(ROOT, 'app/games', n));
     await check('games: app/games/ holds the two games written for the app, and nothing else to play', () => {
@@ -705,6 +838,30 @@ function writePack(file, files) {
         }
         assert.deepStrictEqual(loader.games.list(dir).map((g) => g.name).filter((n) => n !== 'Trap.nes'), ['my game.nes']);
         assert(loader.games.remove(dir, 'MY GAME.nes') && !loader.games.remove(dir, 'my game.nes') && !loader.games.remove(dir, '../outside.txt'));
+    });
+    await check('loader: a .zip file\'s games go into the games folder, each under its own name and checked as any game is; what in it is no game is named and left; an archive with none is refused, and so is what is no archive', () => {
+        const dir = path.join(tmp, 'loader-zipped'), said = [];
+        const a = zipOf([{ name: 'Set/First Game (USA).nes', data: game }, { name: 'Set/second game.NES', data: game, stored: true }, { name: 'Set/notes.txt', data: Buffer.from('x') },
+            { name: 'Set/Not a game.nes', data: Buffer.alloc(30000, 3) }, { name: '__MACOSX/Set/._First Game (USA).nes', data: Buffer.from('a Mac\'s') },
+            { name: 'Set/Damaged.nes', data: game, crc: 9 }, { name: '../../Outside.nes', data: game }]);
+        const got = loader.games.saveZip(dir, a, (m) => said.push(m));
+        assert.deepStrictEqual(got.games, [{ name: 'First Game (USA).nes', size: game.length, replaced: false }, { name: 'second game.nes', size: game.length, replaced: false }, { name: 'Outside.nes', size: game.length, replaced: false }]);
+        assert.deepStrictEqual(got.left.map((l) => l.name), ['Not a game.nes', 'Damaged.nes']);
+        assert(/not an NES game/.test(got.left[0].why) && /checksum/.test(got.left[1].why) && got.more === 0, JSON.stringify(got.left));
+        assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['First Game (USA).nes', 'Outside.nes', 'second game.nes'], 'the games folder: the games, nothing else of the archive, nothing outside it');
+        assert(!fs.existsSync(path.join(tmp, 'Outside.nes')) && fs.readdirSync(dir).every((n) => fs.readFileSync(path.join(dir, n)).equals(game)));
+        assert.deepStrictEqual(said.map((m) => m.event + ' ' + m.name), ['saved First Game (USA).nes', 'saved second game.nes', 'refused Not a game.nes', 'refused Damaged.nes', 'saved Outside.nes']);
+        assert(loader.games.saveZip(dir, a).games.every((g) => g.replaced), 'sent again, its games are replaced');
+        assert.throws(() => loader.games.saveZip(dir, zipOf([{ name: 'notes.txt', data: Buffer.from('x') }])), (e) => e.refused === true && /no \.nes file in it/.test(e.message));
+        assert.throws(() => loader.games.saveZip(dir, game), (e) => e.refused === true && /not a \.zip file/.test(e.message));
+        assert.throws(() => loader.games.saveZip(dir, zipOf([{ name: 'Only.nes', data: Buffer.alloc(30000, 3) }]), (m) => said.push(m)), (e) => e.refused === true && e.told === true && /^Only\.nes: not an NES game/.test(e.message));
+        // of many that are left, some are named and the rest counted
+        const many = [];
+        for (let i = 0; i < 25; i++) many.push({ name: 'Bad ' + i + '.nes', data: Buffer.alloc(20000, 1) });
+        const most = loader.games.saveZip(dir, zipOf(many.concat([{ name: 'Good.nes', data: game }])));
+        assert.deepStrictEqual([most.games.length, most.left.length, most.more], [1, 20, 5]);
+        assert(loader.games.isZip('Games.ZIP') && !loader.games.isZip('Games.nes') && !loader.games.isZip(null));
+        assert.strictEqual(loader.games.shownName('../some folder/My\u0000 games.zip'), 'My_ games.zip');
     });
     await check('loader: the app\'s user is the number in its folder\'s name, whoever owns the folder; no games folder yet is no games, one that cannot be read is an error', () => {
         const oap = path.join(tmp, 'oap-names'), root = path.join(oap, 'oap_12244');
@@ -876,6 +1033,33 @@ function writePack(file, files) {
                 const lib = new Library({ packs: [], dirs: [roms], dataDir: tmp, log });
                 assert.deepStrictEqual(lib.scan().map((g) => g.title), ['Sent from a phone']);
                 assert.strictEqual((await request('DELETE', base + 'games?name=' + encodeURIComponent('sent from a phone (v1).nes'))).status, 200);
+                assert.deepStrictEqual(fs.readdirSync(roms), []);
+            });
+            await check('loader: a .zip file sent to the page is taken for the games in it: they are in the app\'s games folder and on the app\'s screen, the archive is not, and the answer names them; the app is told the page takes archives', async () => {
+                const roms = path.join(appRoot, 'data', 'roms');
+                assert.strictEqual(phone.state.page.zip, true, 'the page\'s status says it takes archives');
+                assert(/\.zip files/.test((await request('GET', base)).body), 'the page says so to the phone');
+                const a = zipOf([{ name: 'Zipped One (USA).nes', data: game }, { name: 'more/Zipped Two.nes', data: game }, { name: 'Zipped Bad.nes', data: Buffer.alloc(30000, 3) }, { name: 'read me.txt', data: Buffer.from('x') }]);
+                let r = await request('POST', base + 'games?name=' + encodeURIComponent('../My games.zip'), a);
+                assert.strictEqual(r.status, 200, r.body);
+                assert.deepStrictEqual(JSON.parse(r.body), { ok: true, games: [{ name: 'Zipped One (USA).nes', size: game.length, replaced: false }, { name: 'Zipped Two.nes', size: game.length, replaced: false }],
+                    left: [{ name: 'Zipped Bad.nes', why: 'not an NES game (a .nes file in iNES format)' }], more: 0 });
+                assert.deepStrictEqual(fs.readdirSync(roms).sort(), ['Zipped One (USA).nes', 'Zipped Two.nes'], 'the games folder');
+                assert(fs.readFileSync(path.join(roms, 'Zipped Two.nes')).equals(game));
+                assert.deepStrictEqual(fs.readdirSync(path.join(appRoot, 'data')), ['roms'], 'nothing beside the games folder');
+                r = await request('POST', base + 'games?name=empty.zip', zipOf([{ name: 'read me.txt', data: Buffer.from('x') }]));
+                assert(r.status === 400 && /no \.nes file in it/.test(JSON.parse(r.body).error), r.body);
+                r = await request('POST', base + 'games?name=fake.zip', game);
+                assert(r.status === 400 && /not a \.zip file/.test(JSON.parse(r.body).error), r.body);
+                r = await request('POST', base + 'games?name=huge.zip', Buffer.alloc(loader.games.MAX_ZIP + 1)).catch((e) => ({ status: 413, body: e.code }));
+                assert.strictEqual(r.status, 413, 'an archive bigger than the page holds is cut off');
+                const mine = () => (phone.state.page.saved || []).filter((g) => /Zipped|\.zip$/.test(g.name));
+                await until('the app hearing of them', () => mine().length >= 6);
+                assert.deepStrictEqual(mine().map((g) => (g.refused ? 'refused ' : 'saved ') + g.name), ['saved Zipped One (USA).nes', 'saved Zipped Two.nes', 'refused Zipped Bad.nes', 'refused empty.zip', 'refused fake.zip', 'refused huge.zip']);
+                // the app finds them as any game in its folder
+                const lib = new Library({ packs: [], dirs: [roms], dataDir: tmp, log });
+                assert.deepStrictEqual(lib.scan().map((g) => g.title), ['Zipped One', 'Zipped Two']);
+                for (const n of ['Zipped One (USA).nes', 'Zipped Two.nes']) assert.strictEqual((await request('DELETE', base + 'games?name=' + encodeURIComponent(n))).status, 200);
                 assert.deepStrictEqual(fs.readdirSync(roms), []);
             });
             await check('loader: when the app leaves the screen the page is gone, and the firewall is as it was', async () => {

@@ -14,7 +14,8 @@
  *   {"cmd":"status"}   -> {"ok":true,"version":"...","app":true,"page":{...}}
  *   {"cmd":"open"}     -> the same, with the page open: {"open":true,"url":"http://172.16.222.97:8493/<token>/",
  *                         "urls":[...],"nets":[{"kind":"car","name":"wlan_bridge","url":"..."}],"until":<ms>,
- *                         "firewall":"...","saved":[{"name","size","replaced"}],"note":"..."}
+ *                         "firewall":"...","saved":[{"name","size","replaced"}],"note":"...","zip":true}
+ *                         ("zip": the page takes .zip files of games too, from 0.4.0; the app says so beside the code)
  *                         and {"event":"page","page":{...}} to that connection whenever the page changes
  *   {"cmd":"open","joined":true}   the same, on a Wi-Fi the head unit has joined too (a home network, a
  *                         phone's hotspot: kind "joined"), which is then the first of "nets" and the "url".
@@ -62,7 +63,7 @@ const firewall = require('./nft');
 const pads = require('./pad');
 const sounds = require('./sound');
 
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const PORT = 8493;                  // (the MGU Store's own page is 8470; other apps' pages 8490 to 8492)
 const PAGE_MINUTES = 15;
 const REFRESH_MS = 5000;            // the car Wi-Fi's addresses and the firewall rules are looked at this often
@@ -118,7 +119,7 @@ function createService(opts) {
     let page = null, pad = null, sound = null, lastUse = Date.now(), stopping = false, whyClosed = null;
 
     const view = () => (page
-        ? { open: true, url: page.urls[0] || null, urls: page.urls, nets: page.nets, until: page.until, firewall: page.firewall, saved: page.saved, note: page.note }
+        ? { open: true, url: page.urls[0] || null, urls: page.urls, nets: page.nets, until: page.until, firewall: page.firewall, saved: page.saved, note: page.note, zip: true }
         : { open: false, why: whyClosed });
     const padView = () => (pad ? { on: true, name: pad.dev ? pad.dev.name : null, buttons: pad.buttons, error: pad.error } : { on: false });
     const soundView = () => (sound ? { on: true, state: sound.state, error: sound.error } : { on: false });

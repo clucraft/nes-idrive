@@ -1,12 +1,12 @@
 # NES game loader
 
-A small service for the head unit that lets the [NES app](../README.md) take games from a phone: **Add games from a phone** in the app shows a QR code, the phone opens the page behind it and picks `.nes` files, and they are in the app's menu.
+A small service for the head unit that lets the [NES app](../README.md) take games from a phone: **Add games from a phone** in the app shows a QR code, the phone opens the page behind it and picks `.nes` files, or `.zip` files with them inside, and they are in the app's menu.
 
 It exists because an app cannot do this on its own: the head unit's firewall drops every connection to an app. The loader is the part that may open a port. It is optional; without it the app works as before, and games come from a USB stick or over SSH.
 
 It also reads a **USB gamepad** for the app, and plays a **game's sound**, neither of which an app can do: [A USB gamepad](#a-usb-gamepad) and [A game's sound](#a-games-sound), below.
 
-> **Tried on one car, in part** (2026-11-19 and 20). There the MGU Store installed the loader, the NES app reached it, and an Xbox One S pad on a cable worked as the gamepad. Games from a phone got as far as the page with 0.2.2: a phone on the home Wi-Fi the car had joined opened it, so the phone got through the head unit's firewall there (by the loader's rule, it is taken: the journal was not read). The game it sent was not saved ("the car could not save it (EACCES)"): the page ran as the wrong user, outside a folder the right one cannot enter from outside either. 0.2.3 mends both and saves a game in a copy of that car's folders on a PC, and the car's owner reports that a game sent from a phone is saved and plays now (which version was on the car was not read). The car's own Wi-Fi is untried. A game's sound (0.3.0) has not been on a car.
+> **Tried on one car, in part** (2026-11-19 and 20). There the MGU Store installed the loader, the NES app reached it, and an Xbox One S pad on a cable worked as the gamepad. Games from a phone got as far as the page with 0.2.2: a phone on the home Wi-Fi the car had joined opened it, so the phone got through the head unit's firewall there (by the loader's rule, it is taken: the journal was not read). The game it sent was not saved ("the car could not save it (EACCES)"): the page ran as the wrong user, outside a folder the right one cannot enter from outside either. 0.2.3 mends both and saves a game in a copy of that car's folders on a PC, and the car's owner reports that a game sent from a phone is saved and plays now (which version was on the car was not read). The car's own Wi-Fi is untried. A game's sound was heard there (2026-11-20, the loader 0.3.0 and the app 0.6.0, as read from the head unit), by its owner's report. `.zip` files (0.4.0) have not been on a car.
 
 ## Using it
 
@@ -33,6 +33,7 @@ The page can also take a game out again. It works while the screen with the code
 - **The address is the key.** The page is at `http://<car Wi-Fi address>:8493/<20 random characters>/`, new each time. Without those characters every request is "not found"; after 100 such requests the page closes. It is plain HTTP, so anyone already on that Wi-Fi who sees the code can use it for as long as it is up.
 - **The page is not root.** It runs as the user the NES app runs as, so it can write where the app can and nowhere else. That user is the number in the name of the app's folder (`oap_<number>`); the folder's owner is whoever installed the app, the MGU Store's user on a car, and till 0.2.3 the loader took that one. The page is started inside the app's data folder, because the app's user alone does not get there: the way leads through a folder that opens only to a group the head unit gives its apps' processes, and a process started as another user keeps no such group.
 - **What it takes:** files that start as an iNES file does, 8 MB at most, 64 MB and 1000 games in all, under a name with folders and odd characters taken out, ending in `.nes`. They go to the app's `data/roms/` folder, which the service finds itself; a request cannot name a folder.
+- **A `.zip` file** (from 0.4.0) is taken for the `.nes` files inside it: each is checked as above and saved under the name it has in the archive, without its folders. The archive is held in memory, 32 MB at most, and is not kept. The page's own code reads it (`zip.js`), no program of the head unit's: a file in it that unpacks to more than it says, or to more than 8 MB, is not unpacked, and neither is one with a password. What was not taken is named on the phone and on the car's screen.
 - **It cannot restart the head unit by crashing.** No core file reaches the head unit's crash handler (`LimitCORE=1`), the Store lists the units with the head unit's recovery manager, and a service that keeps failing to start is left stopped.
 
 ## A USB gamepad
@@ -73,7 +74,9 @@ An app has no sound device. With the app's setting **Sound on the car's speakers
 
 Whose way this is: the route to the speakers (source 287 to the front speakers) is Moonride's (JustAnotherPU), and aurelmarius' TVH Player and M850i-amn's IPTV use it; `nes-sound` opens and writes the device as their player, `tvh-player`, does. [clucraft/plex-idrive](https://github.com/clucraft/plex-idrive) carries that player and that request, and is heard on the one car this loader has been on. `app/caraudio.js` is M850i-amn's file (MIT; the app's `NOTICE`); `nes-sound` is this project's own program.
 
-What has run, on a PC: the sound out of the emulator, a note as the note it is; the app's request and the sound through the loader to a stand-in for `nes-sound`; the request for the speakers against a stand-in for the audio manager; and `nes-sound` itself on Linux, playing a note into a file at the device's pace, from 48000 and from 44100 samples a second, and reaching the C library's loader of libraries. What has not run anywhere: `nes-sound` with the head unit's sound library and mixer. So on a car everything about the sound is still to show.
+What has run, on a PC: the sound out of the emulator, a note as the note it is; the app's request and the sound through the loader to a stand-in for `nes-sound`; the request for the speakers against a stand-in for the audio manager; and `nes-sound` itself on Linux, playing a note into a file at the device's pace, from 48000 and from 44100 samples a second, and reaching the C library's loader of libraries.
+
+What has run, on a car (one, on 2026-11-20; the loader 0.3.0 and the app 0.6.0, as read from the head unit): the sound is heard, by its owner's report. So there the head unit has the user and the group `nes-sound` runs as, `nes-sound` loads the head unit's sound library, and the mixer takes what it plays. Not reported: how far the sound trails the picture, and what the head unit plays when the game stops. The loader's journal of it was not read.
 
 ## Removing it
 
@@ -86,6 +89,7 @@ component.json   what the MGU Store installs: the files, the two units, the chec
 service.js       the service
 page.js          the page and its requests
 games.js         the app's games folder; what counts as a game; saving and removing one
+zip.js           the files inside a .zip archive (the same file as the app's)
 nft.js           the firewall rules
 sockgroup.js     the socket for the NES app alone
 pad.js           a USB gamepad: finding it, switching it on, what its packets mean

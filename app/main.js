@@ -26,7 +26,8 @@
  *
  * Games are .nes files (library.js): two come with the app (app/games/); your own are in
  * <the app's data folder>/roms/ on the head unit (copied there, or sent from a phone), in a folder
- * "nes" on a USB stick, or packed into the app from app/roms/ by a build on a PC.
+ * "nes" on a USB stick, or packed into the app from app/roms/ by a build on a PC. A .zip file in any of
+ * those places counts for the .nes files inside it (zip.js).
  *
  * Controls (controls.js): push the controller for the D-pad, press it for A, turn it right for B and
  * left for Start; Select, Start, B and A are also buttons on the touchscreen, beside the picture. With
@@ -451,7 +452,8 @@ mgu.run({
                 text('Scan with your phone', 560, 86, 44, C.text, { font: 'bold' });
                 lines([joined ? '1   The phone on the same Wi-Fi as the car (your home Wi-Fi, or the phone\'s own hotspot)'
                     : '1   The phone on the car\'s Wi-Fi (wireless CarPlay, or its hotspot)',
-                    '2   Scan the code with the camera and pick your .nes files',
+                    // (a loader from 0.4.0 says that its page takes archives too)
+                    '2   Scan the code with the camera and pick your .nes files' + (page.zip ? ', or .zip files of them' : ''),
                     '3   The games you send are in the tab "Games"'], 560, 146, 28, C.dim, 44);
                 text(fits(page.url, 24, 900), 560, 290, 24, C.dim, { literal: true });
                 const recent = (page.saved || []).slice(-4);
