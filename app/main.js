@@ -6,7 +6,8 @@
  * The emulator is FCEUmm (GPL-2, see LICENSE / NOTICE in this folder) compiled to WebAssembly
  * (nes.wasm, built by core/build.sh) and run here at the console's 60 frames a second
  * (nes-core.js). Each frame is the console's own 256 x 240 picture (224 lines with the edges hidden),
- * handed to the GPU renderer as a pixel image and shown three times as big, pixel for pixel. Its
+ * handed to the GPU renderer as a pixel image and shown three times as big, pixel for pixel - or, with
+ * the setting "Picture size", as high as the screen and up to as wide (picture.js). Its
  * sound goes to the NES game loader, which plays it into the head unit's sound mixer (sound.js), and
  * the head unit's audio manager is asked to put that on the speakers (caraudio.js): setting "Sound".
  *
@@ -30,7 +31,8 @@
  * those places counts for the .nes files inside it (zip.js).
  *
  * Controls (controls.js): push the controller for the D-pad, press it for A, turn it right for B and
- * left for Start; Select, Start, B and A are also buttons on the touchscreen, beside the picture. With
+ * left for Start; Select, Start, B and A are also buttons on the touchscreen, beside the picture (where
+ * the picture leaves them room: at the size it has at first). With
  * the setting "USB gamepad", an Xbox pad on a cable plays too (pad.js; the NES game loader reads it); its
  * LB and RB together leave the game for the list of games.
  *
@@ -49,6 +51,7 @@ const { Library, mkdirp, usbFolders } = require('./library');
 const { Phone } = require('./phone');
 const { Pad, PAD } = require('./pad');
 const { Tabs } = require('./tabs');
+const { place } = require('./picture');
 const { Sound } = require('./sound');
 const { createCarAudio } = require('./caraudio');
 const { qr } = require('./qr');
@@ -227,7 +230,9 @@ mgu.run({
             // copy wins, this one is for when it doesn't come)
             statusRotaryEncoderState: (v) => { if (Date.now() - ccuT > 1000) ctl.raw(v, false); },
         }, log).then((s) => log.info('controller ' + (s.error ? 'error: ' + s.error : 'subscribed')));
-        BAR.forEach((b) => ui.onClick(b, () => { if (settings.get('touch') !== false) ctl.bar(b); }));
+        // (barHid: the game's picture is over the buttons' place, so none is drawn: a finger there is on the picture)
+        let barHid = false;
+        BAR.forEach((b) => ui.onClick(b, () => { if (settings.get('touch') !== false && !(view === 'play' && barHid)) ctl.bar(b); }));
         // a USB gamepad (setting "USB gamepad"): the NES game loader reads it while a game runs (pad.js)
         // On the tabs its D-pad moves as the controller's pushes do, A chooses, LB and RB go to the tab to the
         // left and right. In a game, LB and RB together leave it for the list of games.
@@ -363,6 +368,7 @@ mgu.run({
             const stop = err ? 'The game stopped' : !game ? 'No game: BACK for the menu' : !frames ? 'Loading...' : null;
             const cv = ctx.canvas(W, H);
             const pl = cv.place;
+            let hid = false;
             if (pl && pl.full) {
                 // screen pixels: the whole display is ours, but for the HMI's back arrow column
                 cv.clear([0, 0, 0, 0]);
@@ -374,26 +380,27 @@ mgu.run({
                 if (left) sr.fillRect(0, colEnd, left, pl.h - colEnd, C.bg);
                 if (stop) sr.text(stop, pl.w / 2, pl.h / 2 + 10, 30, C.text, { align: 'center', font: 'bold' });
                 else {
-                    // whole screen pixels per console pixel: 3 on the 720 lines of iDrive 7
-                    const k = Math.max(1, Math.floor(Math.min(pl.h / pic.h, (pl.w - left) / pic.w)));
-                    const pw = pic.w * k, ph = pic.h * k, py = Math.round((pl.h - ph) / 2);
                     // touch buttons: where the HMI's own (hidden) bar buttons are, so the picture goes to the right
+                    // of them. A picture too wide for that (setting "Picture size") is in the middle, over their
+                    // place: they are not drawn then, and a tap there is not a button's (barHid)
                     const btns = id7 && settings.get('touch') !== false ? ctx.display.buttons() : [];
-                    const side = btns.length > 0 && btns[btns.length - 1].x + btns[btns.length - 1].w <= pl.w - pw + 40;
-                    const px = side ? pl.w - pw : left + Math.round((pl.w - left - pw) / 2);
-                    sr.image(IMG, px, py, pw, ph);
-                    if (side) panel(sr, px, btns);
+                    const end = btns.length ? btns[btns.length - 1].x + btns[btns.length - 1].w : 0;
+                    const p = place(pic.w, pic.h, { x: left, y: 0, w: pl.w - left, h: pl.h }, settings.get('size'), end);
+                    sr.image(IMG, p.x, p.y, p.w, p.h);
+                    if (p.side) panel(sr, p.x, btns);
+                    hid = btns.length > 0 && !p.side;
                 }
                 cv.xf(1, 0, 0).append(sr).xf();
             } else {
-                // software / standard layout: the game in the app's image area, twice as big
+                // software / standard layout: the game in the app's image area (twice as big, as whole pixels)
                 cv.clear(C.bg);
                 if (stop) cv.text(stop, W / 2, H / 2, 28, C.text, { align: 'center', font: 'bold' });
                 else {
-                    const k = Math.max(1, Math.floor(H / pic.h));
-                    cv.image(IMG, Math.round((W - pic.w * k) / 2), Math.round((H - pic.h * k) / 2), pic.w * k, pic.h * k);
+                    const p = place(pic.w, pic.h, { x: 0, y: 0, w: W, h: H }, settings.get('size'), 0);
+                    cv.image(IMG, p.x, p.y, p.w, p.h);
                 }
             }
+            barHid = hid;
             return ui.image('GAME_GFX', cv);
         }
         ctx.loop('GAME', 60, render);

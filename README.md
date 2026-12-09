@@ -1,6 +1,6 @@
 # NES for iDrive 7
 
-**Nintendo Entertainment System games on the BMW iDrive 7 (MGU) head unit itself.** The [FCEUmm](https://github.com/libretro/libretro-fceumm) emulator runs inside an app on the head unit, built on the [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) kit the way its Doom app is: 60 frames a second, the console's picture shown three times as big, pixel for pixel, played with the iDrive controller and buttons on the touchscreen. For when you're parked.
+**Nintendo Entertainment System games on the BMW iDrive 7 (MGU) head unit itself.** The [FCEUmm](https://github.com/libretro/libretro-fceumm) emulator runs inside an app on the head unit, built on the [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) kit the way its Doom app is: 60 frames a second, the console's picture shown three times as big, pixel for pixel, or [as wide as the screen](#picture-size), played with the iDrive controller and buttons on the touchscreen. For when you're parked.
 
 > **Status: proof of concept, tried on one car so far.** There the MGU Store installed the app and the NES game loader, an Xbox pad on a cable worked as a [USB gamepad](#a-usb-gamepad), a game sent [from a phone](#games) arrived and played, and its [sound](#sound) came from the car's speakers. Everything else below is known from the emulator on a PC and from Node 8, the Node.js the head unit runs apps on. How the app behaves on the head unit's processor, and within its limits for apps, has not been measured. See [What still needs a car](#what-still-needs-a-car).
 
@@ -53,7 +53,7 @@
 | BACK | the main menu; the game is saved |
 
 - **Press and the two turn directions** can be given other buttons in the settings.
-- **The touch buttons** are the head unit's own bar buttons, which stay under the picture. The app draws them where the head unit has them and moves the picture to the right to make room. With *Touch buttons beside the picture* off, the picture sits in the middle.
+- **The touch buttons** are the head unit's own bar buttons, which stay under the picture. The app draws them where the head unit has them and moves the picture to the right to make room. With *Touch buttons beside the picture* off, the picture sits in the middle. A picture bigger than *Whole pixels* ([Picture size](#picture-size)) lies over their place: they are not drawn then, and a tap there does nothing.
 - **While a game or the games screen shows, the app has the controller to itself,** through the controller gate the kit's installer sets up. BACK, MENU and the touchscreen always work.
 - **The controller is not a gamepad:** one direction at a time, one held button, taps for the rest. That is fine for menus, puzzle and turn-based games, and hard for platformers. A [USB gamepad](#a-usb-gamepad) is the way round it.
 
@@ -113,10 +113,28 @@ A game's sound plays on the car's speakers, with the [NES game loader](loader) 0
 | USB gamepad (Xbox pad on a cable; needs the NES game loader) | off, on |
 | Sound on the car's speakers (needs the NES game loader; in place of the radio) | on, off |
 | Add games over the Wi-Fi the car is on (home, phone hotspot) | on, off |
+| Picture size | Whole pixels, sharp; Full height, as wide as on a TV; Full height, wider (16:9); The whole screen, stretched |
 | Picture edges | Hidden, as on a TV (224 lines); Shown (240 lines) |
 | Less sprite flicker (no 8-sprite limit) | off, on |
 
 They are the tab *Settings* of the games screen, and the menu's *Settings*, which opens the head unit's own screen of them.
+
+### Picture size
+
+The head unit's screen is far wider than the console's picture: 1920 x 720, of which the 84 pixels on the left stay the head unit's own, for its back arrow. *Picture size* says how much of the rest the game takes. *New in 0.8.0, and not on a car yet.*
+
+| Picture size | On the screen | |
+|---|---|---|
+| Whole pixels, sharp | 768 x 672 | Three screen pixels for each of the console's, all square and the same size. The touch buttons are beside it. |
+| Full height, as wide as on a TV | 940 x 720 | The shape a TV gave the picture: there a pixel of the console is a seventh wider than it is high. |
+| Full height, wider (16:9) | 1280 x 720 | Everything about a third wider than on a TV. |
+| The whole screen, stretched | 1836 x 720 | Everything nearly twice as wide as on a TV. |
+
+These are the sizes with the picture's edges hidden. With all 240 lines shown, the first is 768 x 720 and the second 878 x 720.
+
+- **Nothing more of the game is seen.** A wider picture is the same picture pulled wider. The console draws 256 pixels across and no more, so what lies beyond the edge of a level is in no picture the game makes.
+- **Only *Whole pixels* leaves room for the touch buttons.** A bigger picture lies over their place, so they are not drawn and a tap there does nothing. The controller and a USB gamepad play as before. *Select* is then on the gamepad alone, unless the settings give it to one of the controller's turns.
+- **In the three bigger sizes the console's pixels are not all the same size.** The renderer shows the nearest pixel of the console for each of the screen's. Where the picture is no whole multiple of the console's, some columns or rows are one screen pixel bigger than their neighbours: 3 and 4 across at a TV's width, 7 and 8 at the whole screen's. *Full height, wider* is a whole 5 across. Down, the 224 lines are 3 and 4 screen pixels high; with *Picture edges* at *Shown (240 lines)* every line is 3. This is measured in the emulator. Whether it shows in a game that scrolls, a car's screen will tell.
 
 ### Parked only
 
@@ -137,11 +155,12 @@ With *Parked only* on, the game stops and saves once the car moves faster than 3
      │
  app/nes.wasm           FCEUmm + core/mgu_libretro.c, compiled to WebAssembly (core/build.sh)
      │
- the kit's GPU renderer (mgu-renderd)  ──▶  the picture as a 256 x 224 image, drawn 3 x 3
+ the kit's GPU renderer (mgu-renderd)  ──▶  the picture as a 256 x 224 image, drawn 3 x 3,
+                                            or as big as "Picture size" says (app/picture.js)
 ```
 
 - **The emulator runs inside the app's own Node.js process,** as the kit's Doom does. The head unit's Node 8 only knows the first version of WebAssembly, so the core is built for that.
-- **Each frame is handed to the kit's GPU renderer as a pixel image** and scaled by whole pixels. Without the renderer the game shows at twice its size in the head unit's own image, a few pictures a second.
+- **Each frame is handed to the kit's GPU renderer as a pixel image** and scaled there, by whole pixels unless [Picture size](#picture-size) says otherwise. A bigger picture costs the app nothing: it hands over the same 256 x 224 pixels. Without the renderer the game shows at twice its size in the head unit's own image, a few pictures a second.
 - **The sound** leaves the emulator with each frame, 48000 samples a second, and goes over a socket to the NES game loader's player, which keeps 40 ms of it ahead of the sound device and plays it a shade slower or faster to stay there: the game's clock and the device's are two. Without the loader the samples are dropped.
 - More on the build of the core, and what it was checked against, in [`core/README.md`](core/README.md).
 
@@ -200,6 +219,7 @@ Both run without a game, a browser or the kit. They cover:
 - the emulator on a small test cartridge the test assembles itself: the picture, pad 1 reaching the game, the cut edges, save states (also into a new instance), files that are no cartridge, and the core's memory never growing
 - the controls: push and press held, also when they are over within a frame, one tap per knob click, the settings' assignments, touch buttons, a lost release, nothing while the game is stopped; and the same controller and buttons steering the tabs, with the press that chose a game kept from the game
 - the tabs of the games screen: the list under the game played last, as many rows as fit, *Start over*, the way between the tabs and a page, a setting switched and stepped
+- the picture's place and size for each *Picture size*: on the car's screen beside the back arrow column, in the app's own image and on iDrive 8's screen, never outside its room, and the touch buttons beside the one size that leaves them room
 - the games and saves on disk: the app's packs, the data folder and a USB stick's folder, titles, state, battery memory, the game played last
 - games inside `.zip` files: the app's own unpacking against what zlib packed, in six ways of packing; archives that are wrong (32 MB in a file that says 1 MB, a password, another checksum, no archive at all) said and not unpacked; an archive in a folder and in a pack as the games in it; and one sent to the loader's page, saved as those games
 - the two games that come with the app, played in the emulator: every button of Pad Test lights and counts, and Snake is steered to an apple, paused, run into a wall and started again
@@ -349,6 +369,7 @@ The emulator on a PC draws with the kit's own draw engine and runs the kit's own
 - **Games from a phone:** its owner reports that it works now (2026-11-20: a game sent was saved and played; which versions were on the car was not read). Before that, tried on that car (2026-11-20; the app 0.4.2, the loader 0.2.2), on its owner's home Wi-Fi, where the head unit had `192.168.1.x` on `wlan0` and `172.16.222.97` on `wlan_bridge` at once. A phone on that Wi-Fi opened the page at the `wlan0` address, so it got through the head unit's firewall there. That the loader's rule is what let it in is taken from that alone: the loader's journal of it was not read. The game it sent was not saved: "the car could not save it (EACCES)". The loader had started the page as the owner of the app's folder, which on a head unit is the Store's user and not the app's, and outside a folder the app's user enters only through a group the head unit gives its apps' processes ([`loader/games.js`](loader/games.js) has the folders as read there). Since 0.2.3 the page is the app's own user, the number in its folder's name, and is started inside the app's data folder. That saves a game in a copy of those folders on a PC, and on the car by its owner's report. The car's own Wi-Fi (`wlan_bridge`) is untried. `journalctl -u clucraft-nes-loader` on the head unit says what the loader did.
 - **A USB gamepad:** shown on one car (2026-11-19; kernel 4.14.198-apl, an Xbox One S pad), where it works. So the Store installs the loader's program and the head unit runs it; a user that is not root, in the group of the head unit's USB devices, may open the pad (till the loader 0.2.3 that was the owner of the app's folder, on a car the Store's user; since then it is the app's own, in the same group, which no car has run yet); and the pad answers the packets that switch it on. Before the loader's part was written, a look at that head unit had shown the pad listed on its USB bus with no driver bound, no HID or input layer in the kernel at all, and usbfs there for the group `mgu_usb`. Still to tell: how soon a button reaches the game, and whether another car's head unit is the same. `journalctl -u clucraft-nes-loader` has a line starting `gamepad:` for each step, and the app's log one for what it was told.
 - **`.zip` files** (0.7.0, the loader 0.4.0): all of it, though nothing in it is the head unit's own: the archive is read by the app's and the loader's own code, with no program or library of the head unit's. Still to tell: how long the head unit takes over a game in an archive (a PC under Node 8 unpacks 1 MB in about 9 ms), and an archive from a phone's own files app. On a PC, archives made by Windows, by Python and by 7-Zip were read.
+- **Picture size** (0.8.0): how the three bigger sizes look on a car's screen. The emulator shows each where it is meant to be, to the pixel, and takes no tap for a button while the picture covers the touch buttons. Still to tell: whether the uneven pixels show in a game that scrolls, and whether the renderer on the car scales as the emulator's does, by the nearest pixel.
 - **Games on a USB stick:** whether the head unit lets the app read a stick at all. The app's log says at each start what it found, or what it was refused: a line starting `nes: USB sticks:`.
 - **The MGU Store:** on one car it listed this repository and installed the app and the loader from it. Which renderer drew the app there was not noted, so this still stands: that the app draws through the Store's own renderer as it does through the kit's. mgu-render reads the kit renderer's commands, pixel images and the hold on the controller included. Its README lists the kit's apps drawing under it, and that hold, among what only a car can show.
 
@@ -357,6 +378,7 @@ The emulator on a PC draws with the kit's own draw engine and runs the kit's own
 - **Sound without the loader,** and on a head unit whose audio manager or sound group is another: there is none. A head unit that lacks the audio manager's interfaces may refuse the app as the Store installs it (the package is built on a PC, with them in its manifest); none is known.
 - **Gamepads other than an Xbox One or Series pad on a cable,** and a second player. [A USB gamepad](#a-usb-gamepad) says what is read; `loader/pad.js` is where another pad's packets would be told.
 - **A PAL game** runs at its 50 frames a second on the 60 Hz screen, so it scrolls less smoothly.
+- **More of a game than the console shows:** there is none. [Picture size](#picture-size) pulls the picture wider; the console draws 256 pixels across.
 - **iDrive 8:** the picture is centred and the touch buttons are not drawn. Not tested.
 - The emulator patch is kept here as a patch file. It belongs upstream in idrive7-apps.
 
@@ -366,6 +388,7 @@ The emulator on a PC draws with the kit's own draw engine and runs the kit's own
 app/                  the head-unit app: app.json, main.js (screens, pacing, saving),
                       nes-core.js (the emulator's runner), controls.js, library.js,
                       tabs.js (the games screen: the list of games, Add games, the settings),
+                      picture.js (where the game's picture goes on the screen, and how big),
                       zip.js (games inside .zip files; loader/zip.js is the same file),
                       phone.js and qr.js (Add games from a phone), pad.js (a USB gamepad),
                       sound.js and caraudio.js (the game's sound, and the car's speakers for it),

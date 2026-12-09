@@ -2,7 +2,7 @@
 
 // NES app: the emulator (app/nes.wasm through nes-core.js) on a small test program made here,
 // the controller -> pad mapping (controls.js), the tabs of the game's screen (tabs.js: the list of games, the
-// settings, and what steers them), the games / saves on disk (library.js) and the two
+// settings, and what steers them), the picture's place and size on the screen (picture.js), the games / saves on disk (library.js) and the two
 // games that come with the app (app/games/), played in the emulator. Games inside .zip files (zip.js): the app's
 // own unpacking against zlib's packing, archives that are wrong, and such files in the games' places. "Add games from a phone": the QR
 // code (qr.js) and the NES game loader (loader/) from the app's request to a game sent over HTTP, with a
@@ -32,6 +32,7 @@ const { qr } = require(path.join(ROOT, 'app/qr'));
 const { Phone } = require(path.join(ROOT, 'app/phone'));
 const { Pad, PAD, toNes } = require(path.join(ROOT, 'app/pad'));
 const { Tabs } = require(path.join(ROOT, 'app/tabs'));
+const picture = require(path.join(ROOT, 'app/picture'));
 const { Sound } = require(path.join(ROOT, 'app/sound'));
 const { createCarAudio } = require(path.join(ROOT, 'app/caraudio'));
 const loader = { games: require(path.join(ROOT, 'loader/games')), nft: require(path.join(ROOT, 'loader/nft')), service: require(path.join(ROOT, 'loader/service')), pad: require(path.join(ROOT, 'loader/pad')), page: require(path.join(ROOT, 'loader/page')), sound: require(path.join(ROOT, 'loader/sound')) };
@@ -442,6 +443,71 @@ function writePack(file, files) {
             const r = paper();
             tabs.draw(r, 0, 0, 1, 520, {});
             assert(['Parked only', 'On', 'Turn left', 'is select'].every((t) => r.said.indexOf(t) >= 0) && r.said.indexOf('Not shown') < 0, r.said.join(' | '));
+        });
+    }
+
+    /* ---------- the game's picture on the screen: the setting "Picture size" (picture.js) ---------- */
+    {
+        // iDrive 7's screen beside the HMI's back arrow column; the app's image without the renderer; iDrive 8's screen
+        const CAR = { x: 84, y: 0, w: 1836, h: 720 }, SOFT = { x: 0, y: 0, w: 1600, h: 520 }, ID8 = { x: 0, y: 0, w: 2880, h: 960 };
+        const at = (pw, ph, room, how, btnEnd) => { const p = picture.place(pw, ph, room, how, btnEnd || 0); return [p.x, p.y, p.w, p.h, p.side]; };
+        await check('picture: whole pixels is the picture as it was before there was a choice, three times as big on the car\'s 720 lines; it is what any other value of the setting gives', () => {
+            assert.deepStrictEqual(picture.SIZES, ['pixels', 'tv', 'wide', 'full']);
+            assert.deepStrictEqual(at(256, 224, CAR, 'pixels'), [618, 24, 768, 672, false]);
+            assert.deepStrictEqual(at(256, 240, CAR, 'pixels'), [618, 0, 768, 720, false]);
+            assert.deepStrictEqual(at(256, 224, SOFT, 'pixels'), [544, 36, 512, 448, false], 'twice as big in the app\'s own image');
+            assert.deepStrictEqual(at(256, 224, ID8, 'pixels'), [928, 32, 1024, 896, false]);
+            [undefined, null, '', 'huge', 3, true].forEach((v) => assert.deepStrictEqual(at(256, 224, CAR, v), at(256, 224, CAR, 'pixels'), 'the setting as ' + JSON.stringify(v)));
+        });
+        await check('picture: the three bigger sizes are as high as the screen: a TV\'s shape (a pixel 8 / 7 as wide as high, with the edges hidden or shown), 16:9, and the whole width beside the back arrow column', () => {
+            assert.deepStrictEqual(at(256, 224, CAR, 'tv'), [532, 0, 940, 720, false]);
+            assert.deepStrictEqual(at(256, 240, CAR, 'tv'), [563, 0, 878, 720, false]);
+            [[256, 224], [256, 240]].forEach((q) => {
+                const p = picture.place(q[0], q[1], CAR, 'tv', 0), pixel = (p.w / q[0]) / (p.h / q[1]);
+                assert(Math.abs(pixel - 8 / 7) < 0.002, q[1] + ' lines: a pixel is ' + pixel.toFixed(4) + ' as wide as high');
+            });
+            assert.deepStrictEqual(at(256, 224, CAR, 'wide'), [362, 0, 1280, 720, false]);
+            assert.deepStrictEqual(at(256, 240, CAR, 'wide'), [362, 0, 1280, 720, false]);
+            assert.deepStrictEqual(at(256, 224, CAR, 'full'), [84, 0, 1836, 720, false], 'the back arrow column stays the HMI\'s');
+            assert.deepStrictEqual(at(256, 240, CAR, 'full'), [84, 0, 1836, 720, false]);
+            // the same on the other screens
+            assert.deepStrictEqual(['tv', 'wide', 'full'].map((how) => at(256, 224, SOFT, how).slice(0, 4)), [[461, 0, 679, 520], [338, 0, 924, 520], [0, 0, 1600, 520]]);
+            assert.deepStrictEqual(['tv', 'wide', 'full'].map((how) => at(256, 224, ID8, how).slice(0, 4)), [[813, 0, 1254, 960], [587, 0, 1707, 960], [0, 0, 2880, 960]]);
+        });
+        await check('picture: no size leaves its room, whatever the room\'s shape; a room narrower than the shape keeps the shape; no picture yet is no size', () => {
+            const rooms = [CAR, SOFT, ID8, { x: 10, y: 20, w: 400, h: 720 }, { x: 0, y: 0, w: 300, h: 300 }, { x: 5, y: 5, w: 257, h: 241 }];
+            rooms.forEach((room) => picture.SIZES.forEach((how) => [[256, 224], [256, 240]].forEach((q) => {
+                const p = picture.place(q[0], q[1], room, how, 0), what = how + ' in ' + room.w + ' x ' + room.h + ': ' + JSON.stringify(p);
+                assert([p.x, p.y, p.w, p.h].every((v) => v === Math.round(v)), 'not whole pixels: ' + what);
+                assert(p.w >= 1 && p.h >= 1 && p.x >= room.x && p.y >= room.y && p.x + p.w <= room.x + room.w && p.y + p.h <= room.y + room.h, 'outside: ' + what);
+                // in the middle, to a pixel
+                assert(Math.abs((p.x - room.x) - (room.x + room.w - p.x - p.w)) <= 1 && Math.abs((p.y - room.y) - (room.y + room.h - p.y - p.h)) <= 1, 'not in the middle: ' + what);
+            })));
+            assert.deepStrictEqual(at(256, 224, { x: 10, y: 20, w: 400, h: 720 }, 'tv'), [10, 227, 400, 306, false]);
+            assert.deepStrictEqual(at(256, 224, { x: 10, y: 20, w: 400, h: 720 }, 'wide'), [10, 268, 400, 225, false]);
+            picture.SIZES.forEach((how) => [[0, 0], [256, 0], [0, 224]].forEach((q) => {
+                const p = picture.place(q[0], q[1], CAR, how, 1166);
+                assert(p.w === 0 && p.h === 0 && p.side === false && [p.x, p.y].every((v) => v === Math.round(v)), how + ' of ' + q.join(' x ') + ': ' + JSON.stringify(p));
+            }));
+        });
+        await check('picture: the touch buttons have room beside whole pixels, which go to the right edge for them; a bigger picture is in the middle with none drawn', () => {
+            // (the buttons end near x 1166 on the car: the last may reach 40 px under the picture, where it is drawn up to it)
+            assert.deepStrictEqual(at(256, 224, CAR, 'pixels', 1166), [1152, 24, 768, 672, true]);
+            assert.deepStrictEqual(at(256, 240, CAR, 'pixels', 1166), [1152, 0, 768, 720, true]);
+            assert.deepStrictEqual(at(256, 224, CAR, 'pixels', 1192), [1152, 24, 768, 672, true]);
+            assert.deepStrictEqual(at(256, 224, CAR, 'pixels', 1193), [618, 24, 768, 672, false]);
+            assert.deepStrictEqual(['tv', 'wide', 'full'].map((how) => at(256, 224, CAR, how, 1166)), ['tv', 'wide', 'full'].map((how) => at(256, 224, CAR, how, 0)));
+            assert(['tv', 'wide', 'full'].every((how) => at(256, 224, CAR, how, 1166)[4] === false));
+        });
+        await check('picture: the app\'s setting has those four, whole pixels at first; the game\'s screen asks picture.js where the picture goes, with the renderer and without; a tap where the buttons would be is no button\'s while the picture is over them', () => {
+            const s = JSON.parse(fs.readFileSync(path.join(ROOT, 'app/app.json'), 'utf8')).settings.filter((q) => q.key === 'size');
+            assert(s.length === 1 && s[0].type === 'choice' && s[0].default === 'pixels', JSON.stringify(s));
+            assert.deepStrictEqual(s[0].options.map((o) => o[0]), picture.SIZES);
+            assert(s[0].options.every((o) => typeof o[1] === 'string' && o[1].length > 0 && o[1].length <= 32), 'a choice\'s text of at most 32 letters, as the others');
+            const main = fs.readFileSync(path.join(ROOT, 'app/main.js'), 'utf8');
+            assert.strictEqual((main.match(/place\(pic\.w, pic\.h, \{[^}]*\}, settings\.get\('size'\), /g) || []).length, 2, 'the picture is placed elsewhere than by picture.js');
+            assert(!/pic\.[wh] \* k/.test(main), 'a picture size worked out in main.js');
+            assert(/settings\.get\('touch'\) !== false && !\(view === 'play' && barHid\)\) ctl\.bar\(b\)/.test(main), 'the hidden buttons are pressed by a finger on the picture');
         });
     }
 
@@ -1456,7 +1522,7 @@ function writePack(file, files) {
     });
     await check('store: the package holds this app/ (else: npm run build:store)', () => {
         const inPkg = (n) => { const m = members.find((x) => x.name === 'package/javascript/' + n); assert(m, n + ' is not in the package'); return m.data; };
-        [['app.js', 'main.js'], ['controls.js'], ['library.js'], ['nes-core.js'], ['phone.js'], ['pad.js'], ['qr.js'], ['nes.wasm'], ['LICENSE'], ['NOTICE']].forEach((q) => {
+        [['app.js', 'main.js'], ['controls.js'], ['library.js'], ['nes-core.js'], ['phone.js'], ['pad.js'], ['qr.js'], ['picture.js'], ['nes.wasm'], ['LICENSE'], ['NOTICE']].forEach((q) => {
             assert(inPkg(q[0]).equals(fs.readFileSync(path.join(ROOT, 'app', q[1] || q[0]))), 'app/' + (q[1] || q[0]) + ' changed since the package was built');
         });
         // the games in it: the app's own two, as they are in app/games/
