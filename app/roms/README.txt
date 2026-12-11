@@ -1,4 +1,4 @@
-Put your .nes files (iNES format) in this folder.
+Put your .nes files (iNES format) in this folder, or .zip files with them inside.
 
 The next build packs the folder into the app, and the games appear in its main menu:
 
