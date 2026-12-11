@@ -6,6 +6,10 @@
 
 > **Your iDrive 7 head unit must be rooted to use this.** BMW's head unit only runs apps BMW installs, so the app can only be installed on a unit you have root (SSH) access to, [from the MGU Store](#from-the-mgu-store) or [with the kit's installer](#with-the-kits-installer). Rooting is done with the community tool [idrive7-8-ssh-root](https://github.com/cauliflowermossgrape/idrive7-8-ssh-root). It can wipe the head unit's coding, delete BMW Digital Key pairings and, at worst, brick the unit. Read [Rooting your head unit](#rooting-your-head-unit) before you start. The emulator on a PC needs no root.
 
+![The games screen: a shelf of cards with the games' covers. The game played last is in a wide card at the left with Continue and Start over, more cards follow to its right, and four touch buttons are at the bottom](docs/tabs-games.png)
+
+*New in 0.9.0: **the games are a shelf of cards with their covers.** The page a phone sends games through finds each game's box art by its name and sends it along, or takes a picture you pick; a game without a cover gets a tile of its own. More pictures and how it is steered: [The games screen](#the-games-screen). (The games and covers in the picture are made up for it.)*
+
 ![The app in the emulator: the 240p Test Suite on the right, the controls and the touch buttons on the left](docs/emulator-game.png)
 
 *The [240p Test Suite](https://github.com/pinobatch/240p-test-mini) (free software by Artemio Urbina and Damian Yerrick) in the app, as the head unit's 1920 x 720 screen would show it.*
@@ -25,9 +29,11 @@
 - Your own `.nes` files (iNES format), or [`.zip` files with them inside](#zip-files), get to the app in four ways:
   - **From a phone.** *Add games from a phone* in the menu, the tab *Add games* of the games screen, shows a QR code. The phone, on the same Wi-Fi as the car, opens the page behind it and you pick the files. That Wi-Fi is the one the car has joined (your home Wi-Fi, the phone's own hotspot) while the setting *Add games over the Wi-Fi the car is on* is on, as it is at first; switched off, or with the car on no Wi-Fi, it is the car's own (wireless CarPlay, the car's hotspot). This needs the [NES game loader](loader), a small optional service installed beside the app. *On one car this works: its owner reports (2026-11-20) that a game sent from a phone on the car's home Wi-Fi was saved and played. With the loader 0.2.2 the game had been answered with "the car could not save it (EACCES)"; 0.2.3 mended that. Which versions were on the car for the report was not read from it.*
 
-    ![The Add games page as it was before the tabs, on the whole screen: a QR code, the three steps, and what came in](docs/add-games-car.png)
+    <img src="docs/phone-covers.png" alt="The page on the phone: the switch Find covers by name, three games sent, and the games in the car: two with the covers found for them, one without and with the buttons Find cover and Pick a picture" width="300">
 
-    <img src="docs/add-games-phone.png" alt="The page on the phone: Choose games, what was sent, and the games in the car" width="300">
+    *The page on a phone (a desktop Chromium acting as an iPhone; the collection is stood in for by made-up covers).*
+
+    The car's side of it, the tab *Add games*, is pictured under [The games screen](#the-games-screen).
 
   - **A USB stick,** in a folder named `nes` at its top. Plug it in and the games are in the list within a few seconds, for as long as the stick stays in. They are played from the stick, not copied. *Not tried on a car yet:* whether the head unit lets an app read a stick is one of the things the first test shows.
   - **`roms/` in the app's data folder on the head unit** (`/var/opt/public/oap/oap_<uid>/data/roms/`; the app's log names the folder at each start). Files copied there over SSH show up in the list within a few seconds, without a rebuild.
@@ -59,11 +65,18 @@
 
 ### The games screen
 
-![The games as a shelf of cards with their covers: the one played last in a wide card at the left with Continue and Start over, more cards to its right, the letters the titles begin with under them, four touch buttons at the bottom](docs/tabs-games.png)
+*Games* in the menu opens it. Since 0.9.0 the games are **a shelf of cards**, each with its cover (the picture at the top of this page): the one played last first, then every game by title. It is the same screen in the [SNES](https://github.com/clucraft/snes-idrive) and [PS1](https://github.com/clucraft/ps1-idrive) apps, each in its own colour.
 
-*The games screen as the app draws it for the head unit's 1920 x 720 screen (its own drawing code, played into the kit's software canvas on a PC). The games and covers in these pictures are made up for them.*
+| | |
+|---|---|
+| ![Further along the shelf: the fourth card in focus, with Start over picked](docs/tabs-games-more.png) | ![The same shelf without covers: every card has a tile of blocks in colours of its own](docs/tabs-no-covers.png) |
+| Further along the shelf, with *Start over* in focus. | Without covers: every game has a tile made from its name. |
+| ![Add games: the code to scan and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
+| *Add games*: the code to scan, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
 
-*Games* in the menu opens it. Since 0.9.0 the games are **a shelf of cards**, each with its cover: the one played last first, then every game by title. What steers a game steers the screen too:
+*These pictures and the one at the top of the page are the app's own drawing code, for the head unit's 1920 x 720 screen, played into the kit's software canvas on a PC (`node tools/shots.js`). The games and covers in them are made up for the pictures.*
+
+What steers a game steers the screen too:
 
 | | |
 |---|---|
@@ -83,11 +96,7 @@
 - Covers live in `covers/` beside `roms/` in the app's data folder, 16 MB of them at most, and go when their game is removed on the phone's page.
 - **A finger on a card does nothing.** The head unit's renderer hands an app that draws pixel pictures, as a game is, no touches but those on the head unit's own buttons: the four under the page. The menu's *Settings* is the head unit's own screen of the same settings, where a finger works on every row.
 - **Why drawn:** the head unit's own lists have a fixed number of rows (the menu had ten games to a page), no tabs, no pictures, and nothing a gamepad can steer.
-
-| | |
-|---|---|
-| ![Add games: the code to scan and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
-| *Add games*: the code to scan, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
+- **What you need for it:** the app 0.9.0 and, for covers from the phone, the NES game loader 0.5.0. With an older loader the shelf is there and the games have their tiles.
 
 ### A USB gamepad
 
