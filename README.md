@@ -38,7 +38,7 @@
   - **Not read:** an archive with a password, one packed in another way than the usual one (deflate), and one over 4 GB. A game in an archive may be 8 MB, as any game.
   - **Files whose names begin with a dot** are passed over, in an archive and in a folder: a Mac leaves one beside every file it copies to a stick or packs.
 - **The main menu** is one of the head unit's own lists, four rows long: *Continue*, *Games*, *Add games from a phone* and *Settings*.
-- **The games screen** is the app's own drawing, three pages under a row of tabs: *Games*, every game by name with the one played last on top; *Add games*; and *Settings*. [The games screen](#the-games-screen) says how it is steered. *New in 0.5.0, and not on a car yet.*
+- **The games screen** is the app's own drawing, three pages under a row of tabs: *Games*, a shelf of cards with the games' covers, the one played last first; *Add games*; and *Settings*. [The games screen](#the-games-screen) says how it is steered and where covers come from. *The tabs are from 0.5.0, the shelf and the covers from 0.9.0; neither has been on a car yet.*
 - **FCEUmm's compatibility:** the complete libretro core is built in, with all its cartridge mappers. One player; no light gun or other accessories.
 
 ### Controls
@@ -59,21 +59,35 @@
 
 ### The games screen
 
-*Games* in the menu opens it. What steers a game steers it too:
+![The games as a shelf of cards with their covers: the one played last in a wide card at the left with Continue and Start over, more cards to its right, the letters the titles begin with under them, four touch buttons at the bottom](docs/tabs-games.png)
+
+*The games screen as the app draws it for the head unit's 1920 x 720 screen (its own drawing code, played into the kit's software canvas on a PC). The games and covers in these pictures are made up for them.*
+
+*Games* in the menu opens it. Since 0.9.0 the games are **a shelf of cards**, each with its cover: the one played last first, then every game by title. What steers a game steers the screen too:
 
 | | |
 |---|---|
-| Turn the controller | along the tabs, or through the rows of a page |
-| Push it up / down | a row up or down; up from the first row to the tabs, down from the tabs into the page |
-| Push it right / left | another tab; on a game, *Start over* and back; a setting's next or previous value |
-| Press it | plays the game, switches the setting or takes its next value |
-| TAB, UP, DOWN, OK on the touchscreen | the next tab, a row up, a row down, the press |
+| Turn the controller | along the tabs, along the cards, or through the settings |
+| Push it right / left | the next card and the one before; another tab; a setting's next or previous value |
+| Push it down / up | through the buttons of the card (*Start over* is the second); up from the first to the tabs, down from the tabs into the page; a setting down or up |
+| Press it | plays the game (or does what the card's button in focus says), switches the setting or takes its next value |
+| TABS, the two arrows, PLAY on the touchscreen | the next tab, a card or setting back, a card or setting on, the press |
 | A gamepad's D-pad, A, LB and RB | the pushes, the press, the tab to the left and to the right |
 | BACK | the main menu |
 
-- **A game in focus** has two buttons: *Play* (*Continue* for the one played last), and *Start over* beside it, which plays it from power-on.
-- **A finger on a row does nothing.** The head unit's renderer hands an app that draws pixel pictures, as a game is, no touches but those on the head unit's own buttons: the four under the page. The menu's *Settings* is the head unit's own screen of the same settings, where a finger works on every row.
-- **Why drawn:** the head unit's own lists have a fixed number of rows (the menu had ten games to a page), no tabs, and nothing a gamepad can steer.
+- **The card in focus is the wide one at the left:** the cover, the game's name, what is kept of it (a saved game, a battery save), where it is (on the car, a USB stick) and its buttons, ***Continue*** or ***Play***, and ***Start over*** for a game that has a place to carry on from. The cards after it follow to the right; under them, which card of how many, and the letters the titles begin with.
+- **A cover is a small PNG named like its game.** It gets to the car in two ways:
+  - **From the phone, with the game.** The page that sends games looks each one's box art up by its name in the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection on GitHub, **on the phone's own connection: the car fetches nothing and needs no internet.** Collections name their files the way that collection does (`Game Name (USA).nes`), so most are found. For one that is not, or when the phone has no internet while it is on the car's Wi-Fi, *Pick a picture* on the page takes any picture on the phone. The switch *Find covers by name* on the page turns the lookup off. The phone makes the picture as small as the card shows it (256 pixels) before it sends it. Needs the NES game loader 0.5.0.
+  - **On a USB stick,** a `.png` beside the game with the game's name (`Game Name (USA).png`, up to 1024 pixels each way) is its cover. The app makes it small once and keeps that. A game inside a `.zip` takes a picture named as the game, or else one named as its archive.
+- **A game without a cover has a tile of its own,** a pattern and colours made from its name, so the shelf never has a hole. The setting *Game covers* off gives every game its tile.
+- Covers live in `covers/` beside `roms/` in the app's data folder, 16 MB of them at most, and go when their game is removed on the phone's page.
+- **A finger on a card does nothing.** The head unit's renderer hands an app that draws pixel pictures, as a game is, no touches but those on the head unit's own buttons: the four under the page. The menu's *Settings* is the head unit's own screen of the same settings, where a finger works on every row.
+- **Why drawn:** the head unit's own lists have a fixed number of rows (the menu had ten games to a page), no tabs, no pictures, and nothing a gamepad can steer.
+
+| | |
+|---|---|
+| ![Add games: the code to scan and what came in](docs/tabs-add.png) | ![The settings in two columns, by group](docs/tabs-settings.png) |
+| *Add games*: the code to scan, and what came in, with its cover or without. | *Settings*: by group; push left or right, or press, to change one. |
 
 ### A USB gamepad
 
@@ -95,7 +109,7 @@ A game's sound plays on the car's speakers, with the [NES game loader](loader) 0
 ### Saves
 
 - **Leaving the game saves it:** BACK, MENU, a popup or call, driving off, the app closing. It is also saved every 30 seconds while you play.
-- ***Continue*** and picking the game again carry on from there. ***Start over***, beside the game in the list, starts it from power-on.
+- ***Continue*** and picking the game again carry on from there. ***Start over***, on the game's card, starts it from power-on.
 - **A cartridge's battery memory** (the game's own save) is kept separately and survives a restart.
 - Both are in `saves/` in the app's data folder, so they survive reinstalling the app, but not the installer's `restore`.
 - **A crash loses them.** When an app exits unexpectedly, the head unit empties its data folder, and uninstalls the app the second time (idrive7-apps' README, "Crash handling is harsh"). That takes the saves and the games copied to the data folder with it, so keep your games on the PC too. The two games that come with the app and those on a USB stick are not in that folder.
@@ -113,6 +127,7 @@ A game's sound plays on the car's speakers, with the [NES game loader](loader) 0
 | USB gamepad (Xbox pad on a cable; needs the NES game loader) | off, on |
 | Sound on the car's speakers (needs the NES game loader; in place of the radio) | on, off |
 | Add games over the Wi-Fi the car is on (home, phone hotspot) | on, off |
+| Game covers (off: a tile for every game) | on, off |
 | Picture size | Whole pixels, sharp; Full height, as wide as on a TV; Full height, wider (16:9); The whole screen, stretched |
 | Picture edges | Hidden, as on a TV (224 lines); Shown (240 lines) |
 | Less sprite flicker (no 8-sprite limit) | off, on |
@@ -146,6 +161,10 @@ With *Parked only* on, the game stops and saves once the car moves faster than 3
  app/main.js            the screens (the idrive7-apps kit: menu, GPU renderer, settings), the
      │                  60 Hz pacing, saving, the parked check
      ├─ app/library.js    the games (the app's packs, the data folder, a USB stick) and the saves
+     ├─ app/tabs.js       the games screen: the shelf of cards, Add games, the settings (the same file in the SNES and PS1 apps)
+     ├─ app/cards.js      what a card says of its game, and its buttons
+     ├─ app/covers.js     a game's cover as a picture the renderer keeps (app/png.js reads and writes the PNG)
+     ├─ app/addpage.js    the page "Add games": the code to scan, what came in
      ├─ app/controls.js   iDrive controller and touch buttons -> the NES pad
      ├─ app/pad.js        a USB gamepad's buttons, from the NES game loader -> the NES pad
      ├─ app/sound.js      each frame's sound -> the NES game loader, which plays it (loader/nes-sound)
@@ -218,7 +237,8 @@ Both run without a game, a browser or the kit. They cover:
 
 - the emulator on a small test cartridge the test assembles itself: the picture, pad 1 reaching the game, the cut edges, save states (also into a new instance), files that are no cartridge, and the core's memory never growing
 - the controls: push and press held, also when they are over within a frame, one tap per knob click, the settings' assignments, touch buttons, a lost release, nothing while the game is stopped; and the same controller and buttons steering the tabs, with the press that chose a game kept from the game
-- the tabs of the games screen: the list under the game played last, as many rows as fit, *Start over*, the way between the tabs and a page, a setting switched and stepped
+- the tabs of the games screen: the shelf with the game played last first, the card in focus and as many more as fit, its buttons, the way between the tabs and a page, the settings by group, switched and stepped, and what the four touch buttons say
+- the covers: a PNG of every kind read to the same pixels, and ones that lie about their size refused (64 MB packed into 64 KB is given up on at once); covers read between frames and handed to the renderer, no more than 16 held; a USB stick's picture made small and kept; a cover sent to the loader's page arriving in the covers folder and on its game's card, what is no cover refused, a cover going with its game
 - the picture's place and size for each *Picture size*: on the car's screen beside the back arrow column, in the app's own image and on iDrive 8's screen, never outside its room, and the touch buttons beside the one size that leaves them room
 - the games and saves on disk: the app's packs, the data folder and a USB stick's folder, titles, state, battery memory, the game played last
 - games inside `.zip` files: the app's own unpacking against what zlib packed, in six ways of packing; archives that are wrong (32 MB in a file that says 1 MB, a password, another checksum, no archive at all) said and not unpacked; an archive in a folder and in a pack as the games in it; and one sent to the loader's page, saved as those games
@@ -362,7 +382,8 @@ The emulator on a PC draws with the kit's own draw engine and runs the kit's own
 - **Smoothness:** whether the game gets exactly one frame for each of the screen's, as it does when the PC test ticks it at 60 Hz.
 - **Touch buttons:** whether taps land on the head unit's hidden bar buttons where the app draws them. The positions come from the kit's own model of the screen.
 - **The menu:** whether *Continue* is hidden while no game was played yet. If it isn't, it shows without a game's name and does nothing.
-- **The games screen** (0.5.0): all of it. That the controller steers it (it comes to the app as in a game, where it has not been reported on either), that taps land on TAB, UP, DOWN and OK, that the gamepad steers it, and that the rows can be read from the driver's seat. The emulator shows the page and takes all three; the menu's *Continue* and *Settings* do not depend on any of it.
+- **The shelf and the covers** (0.9.0, the loader 0.5.0): all of it. On a PC (2026-12-11, a Linux container as root): the tests on Node 8.17 and Node 22; the pictures above, which are the app's own drawing code played into the kit's software canvas and not the car's renderer, whose fonts and GPU may place a line differently; the app in the kit's emulator with the loader beside it, games and covers sent through the loader's page arriving on the *Add games* page and on the shelf, a game started from its card and back on the shelf as *Played last*; the phone's page in a desktop Chromium acting as a phone, with the cover collection stood in for (a cover found by name, none found, one picked by hand, one taken out again, a game removed with its cover, and a .zip of two games looked up one by one). Still to tell: that 16 covers of 256 x 256 sit well in the renderer beside the game's picture, how long the head unit takes to unpack one, how the cards read from the driver's seat, and everything about a real phone (iPhone Safari above all) looking covers up while it is on the car's Wi-Fi.
+- **The games screen** (0.5.0): all of it. That the controller steers it (it comes to the app as in a game, where it has not been reported on either), that taps land on the four buttons under the page (TABS, the two arrows, PLAY or OK, as they are from 0.9.0), that the gamepad steers it, and that the rows can be read from the driver's seat. The emulator shows the page and takes all three; the menu's *Continue* and *Settings* do not depend on any of it.
 - **The controller:** the gate holding the knob for the game, and the first knob click counting.
 - **A drawn screen beside the game's:** one car showed there is none. The GPU renderer shows the first drawn screen of an app, and every picture the app handed the HMI itself, for that screen or a second, was answered with `INVALID_MODELID` (the app's log has it). With 0.4.0, "Add games from a phone" was a second drawn screen and stayed empty. Since 0.4.1 it is drawn on the game's screen, in the game's place, by the renderer. On that car, with 0.4.2, a phone then opened the page behind the code, whose address only that screen tells: so it shows there.
 - **Sound:** heard on one car (2026-11-20; the app 0.6.0 and the loader 0.3.0, as read from the head unit), by its owner's report. So there the head unit's installer took the app with the audio manager's two interfaces in its manifest, the app may call them, the head unit has the user and the group the loader's player runs as, that player loads the head unit's sound library, and the mixer takes what it plays. Not reported, and still to tell: how far the sound trails the picture, what the head unit plays when the game stops, and whether another car's head unit is the same. The app's log of it was not read (the car was off again by then). `journalctl -u clucraft-nes-loader` has a line starting `sound:` for each step, and the app's log lines starting `sound:` and `car audio:`.
@@ -387,7 +408,8 @@ The emulator on a PC draws with the kit's own draw engine and runs the kit's own
 ```
 app/                  the head-unit app: app.json, main.js (screens, pacing, saving),
                       nes-core.js (the emulator's runner), controls.js, library.js,
-                      tabs.js (the games screen: the list of games, Add games, the settings),
+                      tabs.js (the games screen: the shelf of games, Add games, the settings),
+                      cards.js, covers.js and png.js (the games' cards and their covers), addpage.js (the page Add games),
                       picture.js (where the game's picture goes on the screen, and how big),
                       zip.js (games inside .zip files; loader/zip.js is the same file),
                       phone.js and qr.js (Add games from a phone), pad.js (a USB gamepad),
@@ -414,7 +436,9 @@ tools/                setup.js, emu.js, build-car.js, node8.js; build-store.js a
                       loader-dev.js (the loader beside the emulator); build-usbpipe.js (loader/nes-usbpipe);
                       build-sound.js (loader/nes-sound);
                       pad-try.js (a gamepad plugged into the PC, read as on the head unit);
-                      prebuilt.js (the Store's build step on the head unit: the package is there)
+                      prebuilt.js (the Store's build step on the head unit: the package is there);
+                      shots.js (the pictures of the games screen in docs/, drawn by the app's own code;
+                      sample/ has the made-up games and covers in them)
 vendor/idrive7-apps   submodule: the MGU app kit, emulator and installer
 vendor/libretro-fceumm  submodule: FCEUmm's source, unchanged, at the commit nes.wasm is built from
 ```

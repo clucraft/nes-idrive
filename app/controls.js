@@ -34,8 +34,8 @@ const num = (v, names) => (typeof v === 'number' ? v : v != null && names[v] != 
 const DIR = { 1: BTN.UP, 2: BTN.UP, 4: BTN.RIGHT, 5: BTN.RIGHT, 7: BTN.DOWN, 8: BTN.DOWN, 10: BTN.LEFT, 11: BTN.LEFT };
 const BY_NAME = { a: BTN.A, b: BTN.B, start: BTN.START, select: BTN.SELECT, none: 0 };
 const BAR = { BTN_SELECT: BTN.SELECT, BTN_START: BTN.START, BTN_B: BTN.B, BTN_A: BTN.A };
-// the same four while the tabs show: the next tab, up, down, choose (main.js draws them so)
-const BAR_NAV = { BTN_SELECT: { tab: 1 }, BTN_START: { push: 'N' }, BTN_B: { push: 'S' }, BTN_A: { press: true } };
+// the same four while the tabs show: the next tab, a step back, a step on, choose (tabs.js draws them so)
+const BAR_NAV = { BTN_SELECT: { tab: 1 }, BTN_START: { step: -1 }, BTN_B: { step: 1 }, BTN_A: { press: true } };
 const PUSHED = { [BTN.UP]: 'N', [BTN.RIGHT]: 'E', [BTN.DOWN]: 'S', [BTN.LEFT]: 'W' };
 const TAPPED = [BTN.A, BTN.B, BTN.START, BTN.SELECT];
 const TAP = 5, GAP = 4, QUEUE = 6;         // frames held, frames let go, taps waiting at most

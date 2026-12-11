@@ -1,8 +1,8 @@
 {
   "id": "clucraft_nes",
   "title": "NES",
-  "description": "NES games on the iDrive (FCEUmm emulator). Comes with two small free games, Snake and Pad Test. Your own .nes files, also inside .zip files, come from a phone (Add games shows a code to scan; needs the NES game loader from this source), from a folder \"nes\" on a USB stick, or are copied to the head unit. A short main menu; the list of games, Add games and the settings as tabs on one drawn screen, steered by the controller, a USB gamepad or four touch buttons; the game pixel for pixel, or as wide as the screen (setting Picture size); BACK returns to the menu and saves. Sound on the car's speakers, with the NES game loader (it takes the place of the radio while a game runs; a setting switches it off)",
-  "version": "0.8.0",
+  "description": "NES games on the iDrive (FCEUmm emulator). Comes with two small free games, Snake and Pad Test. Your own .nes files, also inside .zip files, come from a phone (Add games shows a code to scan; needs the NES game loader from this source), from a folder \"nes\" on a USB stick, or are copied to the head unit. The games are a shelf of cards with their covers: the phone's page finds a game's box art by its name or takes a picture you pick, and a .png named like its game on the USB stick is a cover too. A short main menu; the games, Add games and the settings as tabs on one drawn screen, steered by the controller, a USB gamepad or four touch buttons; the game pixel for pixel, or as wide as the screen (setting Picture size); BACK returns to the menu and saves. Sound on the car's speakers, with the NES game loader (it takes the place of the radio while a game runs; a setting switches it off)",
+  "version": "0.9.0",
   "vendor": "clucraft",
   "loggingId": "OAA6",
   "maxDiskUsage": 104857600,
@@ -100,18 +100,21 @@
   "settings": [
     {
       "key": "parkedOnly",
+      "group": "Play",
       "label": "Parked only (pauses while driving)",
       "type": "bool",
       "default": true
     },
     {
       "key": "resume",
+      "group": "Play",
       "label": "Carry on where the game was left",
       "type": "bool",
       "default": true
     },
     {
       "key": "press",
+      "group": "Controls",
       "label": "Controller press",
       "type": "choice",
       "default": "a",
@@ -128,6 +131,7 @@
     },
     {
       "key": "turnR",
+      "group": "Controls",
       "label": "Controller turn right",
       "type": "choice",
       "default": "b",
@@ -156,6 +160,7 @@
     },
     {
       "key": "turnL",
+      "group": "Controls",
       "label": "Controller turn left",
       "type": "choice",
       "default": "start",
@@ -184,30 +189,42 @@
     },
     {
       "key": "touch",
+      "group": "Controls",
       "label": "Touch buttons beside the picture",
       "type": "bool",
       "default": true
     },
     {
       "key": "pad",
+      "group": "Controls",
       "label": "USB gamepad (Xbox pad on a cable; needs the NES game loader)",
       "type": "bool",
       "default": false
     },
     {
       "key": "sound",
+      "group": "Sound",
       "label": "Sound on the car's speakers (needs the NES game loader; in place of the radio)",
       "type": "bool",
       "default": true
     },
     {
       "key": "joinedWifi",
+      "group": "Games",
       "label": "Add games over the Wi-Fi the car is on (home, phone hotspot)",
       "type": "bool",
       "default": true
     },
     {
+      "key": "covers",
+      "group": "Games",
+      "label": "Game covers (off: a tile for every game)",
+      "type": "bool",
+      "default": true
+    },
+    {
       "key": "size",
+      "group": "Picture",
       "label": "Picture size",
       "type": "choice",
       "default": "pixels",
@@ -232,6 +249,7 @@
     },
     {
       "key": "edges",
+      "group": "Picture",
       "label": "Picture edges",
       "type": "choice",
       "default": "crop",
@@ -248,6 +266,7 @@
     },
     {
       "key": "flicker",
+      "group": "Picture",
       "label": "Less sprite flicker (no 8-sprite limit)",
       "type": "bool",
       "default": false
