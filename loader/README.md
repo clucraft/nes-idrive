@@ -13,16 +13,18 @@ It also reads a **USB gamepad** for the app, and plays a **game's sound**, neith
 1. In the MGU Store, from the source `clucraft/nes-idrive`: install **NES** first, then **NES game loader**.
 2. **Restart the head unit once** (the Store's Settings → Restart head unit). The loader's socket is made at a start, and the head unit only then knows the loader as something that may stop without the unit restarting.
 3. In the NES app: **Add games from a phone**. With the phone on the same Wi-Fi as the car, scan the code and pick the files. That is the Wi-Fi the car has joined, such as your home Wi-Fi or the phone's own hotspot; or the car's own Wi-Fi, which a phone is on for wireless CarPlay or through the car's hotspot.
-4. **BACK** closes the page. The games are in the menu.
+4. **BACK** closes the page. The games are on the app's shelf, with their covers.
 
-The page can also take a game out again. It works while the screen with the code is up, for 15 minutes after the last game at most.
+**Covers** (since 0.5.0). The page finds each game's box art by its name and sends it after the game; a game it finds none for has *Pick a picture*, which takes any picture on the phone, and *Find cover* to look again. The switch *Find covers by name* at the top turns the lookup off. See [A game's cover](#a-games-cover).
+
+The page can also take a game out again, and its cover with it. It works while the screen with the code is up, for 15 minutes after the last game at most.
 
 ## What runs, and as whom
 
 | | runs as | does |
 |---|---|---|
 | `service.js` | root | answers the NES app on `/run/clucraft-nes-loader.sock`; puts the page's port into the firewall and takes it out; starts the page; starts `nes-usbpipe` and tells the app the gamepad's buttons |
-| `page.js` | the NES app's own user | listens on the car Wi-Fi; checks and writes the games |
+| `page.js` | the NES app's own user | listens on the car Wi-Fi; checks and writes the games, and their covers |
 | `nes-usbpipe` | the NES app's own user, in the group of the head unit's USB devices | passes a gamepad's USB packets on, while the app's drawn screen shows |
 | `nes-sound` | `nobody`, in the group of the head unit's sound devices | plays a game's sound into the head unit's sound mixer, while the game runs |
 
@@ -35,6 +37,20 @@ The page can also take a game out again. It works while the screen with the code
 - **What it takes:** files that start as an iNES file does, 8 MB at most, 64 MB and 1000 games in all, under a name with folders and odd characters taken out, ending in `.nes`. They go to the app's `data/roms/` folder, which the service finds itself; a request cannot name a folder.
 - **A `.zip` file** (from 0.4.0) is taken for the `.nes` files inside it: each is checked as above and saved under the name it has in the archive, without its folders. The archive is held in memory, 32 MB at most, and is not kept. The page's own code reads it (`zip.js`), no program of the head unit's: a file in it that unpacks to more than it says, or to more than 8 MB, is not unpacked, and neither is one with a password. What was not taken is named on the phone and on the car's screen.
 - **It cannot restart the head unit by crashing.** No core file reaches the head unit's crash handler (`LimitCORE=1`), the Store lists the units with the head unit's recovery manager, and a service that keeps failing to start is left stopped.
+
+## A game's cover
+
+The app shows its games as cards with their covers (the NES app from 0.9.0). A cover is a PNG named like its game, in `covers/` beside the games folder in the app's data folder.
+
+- **The phone does the looking, not the car.** The page asks `raw.githubusercontent.com` for `libretro-thumbnails/Nintendo_-_Nintendo_Entertainment_System/master/Named_Boxarts/<the game's name>.png`, under the game's own name and under its title with the usual region endings (`(USA)`, `(World)`, `(Europe)`, `(Japan)`, `(USA, Europe)`). That is the [libretro thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) collection, named the way game collections name their files. **The head unit makes no request to anyone**; a phone that has no internet while it is on the car's Wi-Fi finds none, and says so. What the phone sends to GitHub is the names of the games it looks up.
+- **The phone makes it small:** 256 pixels each way at most, which is the size the app shows it at (the head unit draws a picture without smoothing), and sends it as a PNG, 320 KB at most.
+- **What the loader takes** (`covers.js`): a PNG by its signature, its header and the layout of its parts; 8 bits a channel, RGB or RGBA, not interlaced, 256 pixels each way at most, 320 KB at most; for a game that is in the games folder, under that game's name with `.png`; 16 MB of covers in all. It does not unpack the picture. The app does, when it shows it, and gives up as soon as more comes out than the header's 256 x 256 allows (`app/png.js`), so a picture that lies about its size costs a refusal and no memory.
+- **Written as the app's user,** by the same page and the same rules as a game: to a temporary name first, never through a link someone left there.
+- **The page's own rules** (its Content-Security-Policy) let it reach itself and `raw.githubusercontent.com`, show pictures from itself and from the phone, and nothing else.
+- **A `.zip` of games:** each game that came out of it is looked up by its own name.
+- **It goes with its game:** removing a game on the page removes its cover; *No cover* beside a game that has one removes the cover alone, and *Change cover* puts another in its place.
+
+What has run, on a PC (2026-12-11): the routes and the refusals in the tests, against the real page over HTTP, as root with the app's user and a folder as a car has them; games and covers sent to this loader beside the app in the kit's emulator, arriving on the app's shelf. The page itself was run in a desktop Chromium acting as a phone, with the collection stood in for: a cover found by name, none found, one picked by hand, one taken out again, a game removed with its cover, and a .zip of two games looked up one by one. The collection's address and that it answers a page on another site were checked by hand that day. **No real phone has opened this page with covers, and nothing of the covers has run on a car.**
 
 ## A USB gamepad
 
